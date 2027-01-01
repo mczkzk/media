@@ -18,6 +18,7 @@ compare/folders.sh                             # files that come, go and change,
 compare/look.sh <folder>                       # checks places, draws screens (private photos: never into the repository)
 compare/run.sh 2                               # speed against Media Viewer
 MEASURE=scroll (or turns)                      # only half of the app's own measurement, for a quick check
+INFO=1 MEASURE=turns                           # the same with the information panel open
 ```
 
 Never build while `compare/run.sh` runs: it would swap the app being measured.
@@ -36,6 +37,9 @@ Never build while `compare/run.sh` runs: it would swap the app being measured.
 - **New files**: looked for at the start, on coming to the front, when a disk is mounted and with Cmd+R. Only new and changed files are opened (by size and date). Listing all 7,576 takes 0.07 s, reading them all 3 to 4 s
 - **Tags** (`Knowledge`, `Recognizer`): `tags.json` keeps Media Viewer's format. New and changed photos are looked at after each scan, newest first, about 0.5 s each. Results are saved every 40, so quitting loses little. "写真の中身を調べ直す…" goes through all of them, about an hour, and the old tags serve meanwhile
 - **Place names** (`PlaceNames`, `places.json`): asked of Apple in Japanese and English, so Media Viewer's `geo_dict.rs` is not needed. One question for all photos within about 100 m. Apple allows about 50 questions a minute, so the 1,008 places of the library take about 40 minutes, once. Media Viewer dropped a place for good when it was told to wait, and never read the place of a video
+- **Folders** (`Folder`, `FolderCards`): a folder shows all photos below it, with its subfolders as a row of cards above them, as only 6 folders have any. Cards and grid share one `Thumbnails`
+- **Covers**: `covers.json` keeps Media Viewer's format. They are chosen by hand, so a file that cannot be read is an error and never written over. A chosen photo that is gone gives way to the newest one
+- **Information panel** (`InfoPanel`): inside the open photo and not an `inspector`, which would change the width of the grid below each time. It follows the photo 150 ms later, as making the map held up each turn by about 20 ms
 - **Index version**: raise `Index.current` in `DataFolder.swift` when the scanner learns to read more from a file. Everything is then read once more, in 3 to 4 s
 - **A folder that cannot be read stops the whole scan**, and the old index stays. Otherwise a disconnected disk or a refused permission would look like deleted photos
 - **Icon**: make 5 proposals with `/mczkzk:icon` and compare them with the present one at real size. Keep the present one if none is better. Keep its colors, which go with Photos. Its faults: 14 small tiles look cluttered in the Dock, and there seems to be a Y inside the M. First candidate: a bold M with fewer tiles
@@ -52,7 +56,7 @@ Settled while making the prototype. The owner may still change them:
 
 1. Done: prototype of the grid and the open photo
 2. Done: compared with Media Viewer, and better (below). Had it not been, the work was to stop and the owner to be asked
-3. The rest of `SPEC.md`. Done: choosing the folder, scanning, search, tags. **Next**: covers, information panel, folder view with subfolders, sort order, menus
+3. The rest of `SPEC.md`. Done: choosing the folder, scanning, search, tags, folder cards with subfolders, covers, information panel. **Next**: sort order, menus (clearing the cache)
 4. Replace Media Viewer when everything is there. Until then never delete `/Applications/Media Viewer.app`
 
 Still open: whether to make the repository public.
@@ -92,6 +96,8 @@ Library: 7,576 files (jpg/jpeg 5,223, heic 2,081, mp4/mov/m4v 257, png 9, avi 6)
 | Scrolling at 30,000 px/s, late frames | 0 to 3 of 200 | 2 to 4 of 200 |
 
 With the Photos design, one round of Media alone: next photo 17 to 30 ms, jump 41 ms, late frames 0 to 1, no photo missing.
+
+With the folder cards and the information panel: next photo 35 to 46 ms, the commit before 35 to 41 ms in the same minutes, so the Mac was slower than in the runs above and not the app. Compare only numbers taken one right after the other.
 
 - Scrolling is a draw at 50 Hz, since both keep up with the screen. A faster screen might tell them apart
 - Each photo was left open for 350 ms, so the next had time to be read ahead. Turning faster is not measured

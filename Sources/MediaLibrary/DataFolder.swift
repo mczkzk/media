@@ -34,6 +34,25 @@ public struct DataFolder: Sendable {
         try JSONEncoder().encode(Settings(mediaBasePath: media.path)).write(to: settings, options: .atomic)
     }
 
+    private var covers: URL { url.appending(path: "covers.json") }
+
+    /// Chosen covers of all media folders, in the format of Media Viewer: media folder, then folder, then file.
+    private func allCovers() throws -> [String: [String: String]] {
+        guard FileManager.default.fileExists(atPath: covers.path) else { return [:] }
+        return try JSONDecoder().decode([String: [String: String]].self, from: Data(contentsOf: covers))
+    }
+
+    public func covers(of media: URL) throws -> [String: String] { try allCovers()[media.path] ?? [:] }
+
+    /// Without a file the folder goes back to its first photo.
+    public func setCover(of folder: String, to file: String?, in media: URL) throws {
+        // Chosen by hand, so a file that cannot be read is an error and not written over.
+        var all = try allCovers()
+        all[media.path, default: [:]][folder] = file
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        try JSONEncoder().encode(all).write(to: covers, options: .atomic)
+    }
+
     /// Copies what Media Viewer has already made, so that the two apps never share a file.
     /// What is here already is left as it is.
     public func copyMissing(from old: DataFolder) throws {

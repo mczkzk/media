@@ -10,6 +10,17 @@ struct ViewerView: View {
     @State private var isPointedAt = false
 
     var body: some View {
+        HStack(spacing: 0) {
+            photo
+            if library.showsInfo {
+                Divider()
+                InfoBeside(library: library, media: media, item: library.items[index]).frame(width: 280)
+            }
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private var photo: some View {
         ViewerContent(library: library, media: media, index: index)
             .overlay(alignment: .leading) {
                 if isPointedAt, index > 0 { arrow("前へ", "chevron.left") { library.step(by: -1) } }
@@ -17,7 +28,6 @@ struct ViewerView: View {
             .overlay(alignment: .trailing) {
                 if isPointedAt, index < library.items.count - 1 { arrow("次へ", "chevron.right") { library.step(by: 1) } }
             }
-            .background(Color(nsColor: .windowBackgroundColor))
             .onHover { isPointedAt = $0 }
     }
 
@@ -26,6 +36,22 @@ struct ViewerView: View {
             .labelStyle(.iconOnly).font(.title2)
             .buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
             .help(name).padding(12)
+    }
+}
+
+/// Follows a moment later, as making the map would hold up the photo when turning quickly.
+private struct InfoBeside: View {
+    let library: Library
+    let media: URL
+    let item: MediaItem
+    @State private var settled: MediaItem?
+
+    var body: some View {
+        InfoPanel(library: library, media: media, item: settled ?? item)
+            .task(id: item) {
+                if settled != nil { try? await Task.sleep(for: .milliseconds(150)) }
+                if !Task.isCancelled { settled = item }
+            }
     }
 }
 

@@ -45,6 +45,9 @@ enum Measure {
             let steps: [(String, () -> Void)] = [
                 ("library", {}), ("larger", { library.resize(by: 1) }), ("photo", { library.opened = photo + 3 }),
                 ("videos", { library.go(to: .videos) }), ("video", { library.opened = 0 }),
+                ("info", { library.go(to: .all); library.showsInfo = true; library.opened = library.items.firstIndex { $0.type == .image && $0.latitude != nil } }),
+                ("folders", { library.go(to: .folders) }),
+                ("subfolders", { library.go(to: library.years.flatMap(\.folders).first { !$0.children.isEmpty }.map { .folder($0.path) } ?? .all) }),
                 ("year", { library.go(to: .year("2024")) }), ("back", { library.go(to: .all) }),
                 ("search", { library.search(for: "sakura") }), ("nothing", { library.search(for: "zzzz") }), ("cleared", { library.search(for: "") }),
             ]
@@ -108,6 +111,7 @@ enum Measure {
         result["scrolls"] = scrolls
 
         var turns: [[String: Any]] = []
+        library.showsInfo = ProcessInfo.processInfo.environment["INFO"] != nil
         for (name, ending) in part == "scroll" ? [] : [("heic", "heic"), ("jpeg", "jpg")] {
             let run = 11
             // Places in the library where that many photos of the kind follow one another.

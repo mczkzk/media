@@ -200,3 +200,33 @@ private func write(_ paths: [String], in root: URL) throws {
     // A disk that is gone teaches nothing.
     await #expect(throws: ScanError.self) { try await knowledge.look(at: items, in: root.appending(path: "gone")) }
 }
+
+@Test func foldersWithinFolders() {
+    let items = ["2024/b/9.jpg", "2024/b/in/8.jpg", "2024/b/in/7.jpg", "2024/a/6.jpg", "2024/5.jpg"].map { item($0) }
+    let folders = Folder.all(in: items, covers: ["2024/b/in": "2024/b/in/7.jpg", "2024/a": "2024/a/gone.jpg"])
+    #expect(folders.map(\.path) == ["2024/b", "2024/a"])
+    #expect(folders.map(\.count) == [3, 1])
+    #expect(folders[0].cover.path == "2024/b/9.jpg")
+    #expect(folders[0].children.map(\.cover.path) == ["2024/b/in/7.jpg"])
+    #expect(folders[1].cover.path == "2024/a/6.jpg")
+    #expect(Folder.path(of: item("2024/5.jpg")) == nil)
+}
+
+@Test func coversAreKeptApartForEachMediaFolder() throws {
+    let data = DataFolder(url: try temporaryFolder()), one = URL(filePath: "/one"), two = URL(filePath: "/two")
+    try data.setCover(of: "2024/a", to: "2024/a/1.jpg", in: one)
+    try data.setCover(of: "2024/a", to: "2024/a/2.jpg", in: two)
+    try data.setCover(of: "2024/a", to: nil, in: two)
+    #expect(try data.covers(of: one) == ["2024/a": "2024/a/1.jpg"])
+    #expect(try data.covers(of: two).isEmpty)
+    // Chosen by hand, so what cannot be read is not written over.
+    try Data("broken".utf8).write(to: data.url.appending(path: "covers.json"))
+    #expect(throws: (any Error).self) { try data.setCover(of: "2024/a", to: nil, in: one) }
+}
+
+@Test func cameraNames() {
+    #expect(PhotoInfo.camera(make: "Canon", model: "Canon EOS R6") == "Canon EOS R6")
+    #expect(PhotoInfo.camera(make: "NIKON CORPORATION", model: "NIKON D90") == "NIKON D90")
+    #expect(PhotoInfo.camera(make: "Apple", model: "iPhone 15") == "Apple iPhone 15")
+    #expect(PhotoInfo.camera(make: " ", model: nil) == nil)
+}

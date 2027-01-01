@@ -46,13 +46,13 @@ enum FolderCheck {
         expect(library.opened.map { library.items[$0].path } == "2024/trip/200.jpg", "keeps the open photo open")
         expect(Measure.find(ViewerBox.self, in: content)?.shownIndex == library.opened, "and knows its new number")
 
-        library.go(to: .folder(year: "2024", name: "trip"))
+        library.go(to: .folder("2024/trip"))
         try? await Task.sleep(for: .milliseconds(500))
         expect(color(cell("2024/trip/399.jpg")) == "red", "shows the thumbnail")
         make(one, "2024/trip/399.jpg", green, minute: 399)
         await settle(library)
         expect(color(cell("2024/trip/399.jpg")) == "green", "makes a new thumbnail for a changed photo")
-        expect(library.place == .folder(year: "2024", name: "trip"), "stays in the folder")
+        expect(library.place == .folder("2024/trip"), "stays in the folder")
 
         library.go(to: .all)
         make(one, "2026/stay/1.jpg", CGColor(gray: 1, alpha: 1), minute: 1, text: "GRAND HOTEL")
@@ -63,7 +63,7 @@ enum FolderCheck {
         library.search(for: "")
         try? FileManager.default.removeItem(at: one.appending(path: "2026"))
         await settle(library)
-        library.go(to: .folder(year: "2024", name: "trip"))
+        library.go(to: .folder("2024/trip"))
 
         let away = root.appending(path: "away")
         try? FileManager.default.moveItem(at: one, to: away)
@@ -77,6 +77,24 @@ enum FolderCheck {
         await settle(library)
         guard let other = Measure.find(NSCollectionView.self, in: content) else { return expect(false, "shows the other folder") }
         expect(library.items.count == 1 && color(other.visibleItems().first as? ThumbnailCell) == "blue", "does not mix up photos of the same name in another folder")
+        for number in 1...2 { make(two, "2024/trip/sub/\(number).jpg", green, minute: number) }
+        await settle(library)
+        func sub() -> Folder? { library.years.first?.folders.first?.children.first }
+        library.go(to: .folder("2024/trip"))
+        expect(library.items.count == 3 && library.subfolders.map(\.name) == ["sub"] && sub()?.cover.filename == "2.jpg", "shows a folder within a folder")
+        if let item = library.items.first(where: { $0.path == "2024/trip/sub/1.jpg" }) { library.toggleCover(item) }
+        expect(sub()?.cover.filename == "1.jpg", "takes the chosen cover")
+        library.go(to: .folder("2024/trip/sub"))
+        library.goUp()
+        expect(library.place == .folder("2024/trip"), "goes up to the folder around it")
+        await library.choose(one)
+        await library.choose(two)
+        expect(sub()?.cover.filename == "1.jpg", "still has the cover when the folder is chosen again")
+        try? FileManager.default.removeItem(at: two.appending(path: "2024/trip/sub/1.jpg"))
+        await settle(library)
+        expect(sub()?.cover.filename == "2.jpg", "takes another cover when the chosen one is gone")
+        await settle(library)
+
         await library.choose(one)
         expect(library.items.count == 429, "knows the first folder at once when it is chosen again")
         await settle(library)

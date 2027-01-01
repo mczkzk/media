@@ -31,6 +31,13 @@ public actor Knowledge {
         return words
     }
 
+    /// For reading, so without the English name of what also has a Japanese one.
+    public func about(_ item: MediaItem) -> (places: [String], tags: [String]) {
+        let names = PlaceNames.key(item).flatMap { places[$0] } ?? [], tags = tags.tags[item.path] ?? []
+        let japanese = names.filter { $0.contains(#/[\p{Han}\p{Hiragana}\p{Katakana}]/#) }
+        return (japanese.isEmpty ? names : japanese, tags.filter { tag in LabelNames.japanese(tag).map { $0 == tag || !tags.contains($0) } ?? true })
+    }
+
     public func forget(_ paths: Set<String>) throws {
         guard !paths.isEmpty else { return }
         for path in paths { tags.tags[path] = nil }

@@ -4,6 +4,7 @@ import MediaLibrary
 final class ThumbnailCell: NSCollectionViewItem {
     static let id = NSUserInterfaceItemIdentifier("thumbnail")
     var open: () -> Void = {}
+    var choices: () -> NSMenu? = { nil }
     private(set) var shown: MediaItem?
     private weak var thumbnails: Thumbnails?
     private var picture: ThumbnailView { view as! ThumbnailView }
@@ -14,6 +15,7 @@ final class ThumbnailCell: NSCollectionViewItem {
     override func loadView() {
         let view = ThumbnailView()
         view.open = { [weak self] in self?.open() }
+        view.choices = { [weak self] in self?.choices() }
         self.view = view
     }
 
@@ -45,6 +47,7 @@ final class ThumbnailCell: NSCollectionViewItem {
 /// Drawn with plain layers: text fields and image views for each photo are too slow while scrolling.
 final class ThumbnailView: NSView {
     var open: () -> Void = {}
+    var choices: () -> NSMenu? = { nil }
     private let videoMark = CALayer()
     private static let play = NSImage(systemSymbolName: "video.fill", accessibilityDescription: nil)?
         .withSymbolConfiguration(.init(pointSize: 13, weight: .regular).applying(.init(paletteColors: [.white])))
@@ -97,6 +100,8 @@ final class ThumbnailView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {}
+
+    override func menu(for event: NSEvent) -> NSMenu? { choices() }
 
     override func accessibilityPerformPress() -> Bool {
         open()

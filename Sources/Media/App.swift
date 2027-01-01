@@ -29,6 +29,8 @@ struct MediaApp: App {
                 Button("拡大") { library.resize(by: 1) }.keyboardShortcut("+").disabled(!library.canResize(by: 1))
                 Button("縮小") { library.resize(by: -1) }.keyboardShortcut("-").disabled(!library.canResize(by: -1))
                 Divider()
+                Button(library.showsInfo ? "情報を隠す" : "情報を表示") { library.showsInfo.toggle() }.keyboardShortcut("i").disabled(library.opened == nil)
+                Divider()
             }
         }
     }
@@ -76,10 +78,15 @@ struct MainView: View {
     }
 
     @ViewBuilder private var detail: some View {
-        if let media = library.media, let files = library.files, library.hasPhotos {
+        if let media = library.media, let thumbnails = library.thumbnails, library.hasPhotos {
             ZStack {
                 // Stays below the open photo, so that going back finds it as it was.
-                GridView(library: library, media: media, files: files, revision: library.revision, side: library.side).id(media)
+                VStack(spacing: 0) {
+                    let subfolders = library.subfolders
+                    if !subfolders.isEmpty { SubfolderRow(library: library, thumbnails: thumbnails, folders: subfolders).id(library.place) }
+                    GridView(library: library, thumbnails: thumbnails, revision: library.revision, side: library.side).id(media)
+                }
+                if showsCards { FolderCards(library: library, thumbnails: thumbnails) }
                 if library.items.isEmpty {
                     ContentUnavailableView.search(text: library.query).background(Color(nsColor: .windowBackgroundColor))
                 }
@@ -106,6 +113,9 @@ struct MainView: View {
         }
     }
 
+    /// A search finds photos, and not folders.
+    private var showsCards: Bool { library.place == .folders && library.query.isEmpty }
+
     private var openedItem: MediaItem? { library.opened.map { library.items[$0] } }
 
     private var title: String { openedItem.map { Dates.moment($0) } ?? library.place.name }
@@ -123,12 +133,33 @@ struct MainView: View {
             ToolbarItem(placement: .navigation) {
                 Button("一覧に戻る", systemImage: "chevron.left") { library.opened = nil }.help("一覧に戻る")
             }
-        } else {
+            ToolbarItemGroup(placement: .primaryAction) {
+                CoverButton(library: library)
+                Button("情報", systemImage: library.showsInfo ? "info.circle.fill" : "info.circle") { library.showsInfo.toggle() }.help("情報")
+            }
+        } else if !showsCards {
+            if case .folder = library.place {
+                ToolbarItem(placement: .navigation) {
+                    Button("上のフォルダに戻る", systemImage: "chevron.left") { library.goUp() }.help("上のフォルダに戻る")
+                }
+            }
             ToolbarItemGroup(placement: .primaryAction) {
                 Button("縮小", systemImage: "minus") { library.resize(by: -1) }.help("写真を小さく").disabled(!library.canResize(by: -1))
                 Button("拡大", systemImage: "plus") { library.resize(by: 1) }.help("写真を大きく").disabled(!library.canResize(by: 1))
             }
         }
+    }
+}
+
+/// A view of its own, so that turning to the next photo does not build the whole toolbar anew.
+private struct CoverButton: View {
+    let library: Library
+
+    var body: some View {
+        let item = library.opened.map { library.items[$0] }, isCover = item.map(library.isCover) ?? false
+        let name = isCover ? "フォルダのカバーから外す" : "フォルダのカバーにする"
+        Button(name, systemImage: isCover ? "checkmark.rectangle.stack.fill" : "rectangle.stack.badge.plus") { if let item { library.toggleCover(item) } }
+            .help(name).disabled(item.flatMap(Folder.path) == nil)
     }
 }
 
@@ -139,12 +170,11 @@ private struct Sidebar: View {
         List(selection: Binding(get: { library.place }, set: { if let place = $0 { library.go(to: place) } })) {
             Label("ライブラリ", systemImage: "photo.on.rectangle").tag(Place.all)
             Label("動画", systemImage: "video").tag(Place.videos)
+            Label("フォルダ", systemImage: "rectangle.stack").tag(Place.folders)
             Section("年") {
                 ForEach(library.years, id: \.year) { year in
                     DisclosureGroup {
-                        ForEach(year.folders, id: \.self) { folder in
-                            Label(folder, systemImage: "rectangle.stack").help(folder).tag(Place.folder(year: year.year, name: folder))
-                        }
+                        ForEach(year.folders) { FolderRow(folder: $0) }
                     } label: {
                         Label(year.year, systemImage: "calendar").tag(Place.year(year.year))
                     }
@@ -162,4 +192,18 @@ private struct Sidebar: View {
             }
         }
     }
+}
+
+private struct FolderRow: View {
+    let folder: Folder
+
+    var body: some View {
+        if folder.children.isEmpty {
+            label
+        } else {
+            DisclosureGroup { ForEach(folder.children) { FolderRow(folder: $0) } } label: { label }
+        }
+    }
+
+    private var label: some View { Label(folder.name, systemImage: "rectangle.stack").help(folder.name).tag(Place.folder(folder.path)) }
 }

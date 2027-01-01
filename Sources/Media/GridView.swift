@@ -5,12 +5,11 @@ import SwiftUI
 /// Every photo in one long grid, under its year. AppKit, because it stays smooth with thousands of them.
 struct GridView: NSViewRepresentable {
     let library: Library
-    let media: URL
-    let files: LibraryFolder
+    let thumbnails: Thumbnails
     let revision: Int
     let side: CGFloat
 
-    func makeCoordinator() -> GridController { GridController(library: library, media: media, files: files) }
+    func makeCoordinator() -> GridController { GridController(library: library, thumbnails: thumbnails) }
 
     func makeNSView(context: Context) -> NSScrollView { context.coordinator.scrollView }
 
@@ -53,9 +52,9 @@ final class GridController: NSObject, NSCollectionViewDataSource, NSCollectionVi
     private var lastTop: CGFloat = 0
     private var width: CGFloat = 0
 
-    init(library: Library, media: URL, files: LibraryFolder) {
+    init(library: Library, thumbnails: Thumbnails) {
         self.library = library
-        thumbnails = Thumbnails(media: media, files: files)
+        self.thumbnails = thumbnails
         super.init()
         collectionView.collectionViewLayout = layout
         collectionView.register(ThumbnailCell.self, forItemWithIdentifier: ThumbnailCell.id)
@@ -78,7 +77,6 @@ final class GridController: NSObject, NSCollectionViewDataSource, NSCollectionVi
         self.revision = revision
         for path in ahead { thumbnails.stopPreparing(item(at: path)) }
         ahead = []
-        for path in library.changed { thumbnails.forget(path) }
         // New files in the same place must not move the photos someone is looking at.
         let isSamePlace = library.place == place && library.query == query
         let top = isSamePlace && scrollView.contentView.bounds.minY > 0 ? topPath.map(item(at:)) : nil
@@ -138,12 +136,26 @@ final class GridController: NSObject, NSCollectionViewDataSource, NSCollectionVi
         let cell = collectionView.makeItem(withIdentifier: ThumbnailCell.id, for: path)
         if let cell = cell as? ThumbnailCell {
             cell.show(item(at: path), from: thumbnails)
+            cell.choices = { [weak self] in self.flatMap { $0.coverMenu(for: $0.item(at: path)) } }
             cell.open = { [weak self] in
                 guard let self else { return }
                 library.opened = sections[..<path.section].reduce(path.item) { $0 + $1.items.count }
             }
         }
         return cell
+    }
+
+    private func coverMenu(for item: MediaItem) -> NSMenu? {
+        guard Folder.path(of: item) != nil else { return nil }
+        let menu = NSMenu(), row = NSMenuItem(title: library.isCover(item) ? "フォルダのカバーから外す" : "フォルダのカバーにする", action: #selector(toggleCover), keyEquivalent: "")
+        row.target = self
+        row.representedObject = item.path
+        menu.addItem(row)
+        return menu
+    }
+
+    @objc private func toggleCover(_ row: NSMenuItem) {
+        if let item = library.items.first(where: { $0.path == row.representedObject as? String }) { library.toggleCover(item) }
     }
 
     func collectionView(_ collectionView: NSCollectionView, viewForSupplementaryElementOfKind kind: String, at path: IndexPath) -> NSView {

@@ -1,33 +1,36 @@
-import Foundation
+import AppKit
 import MediaLibrary
 import Observation
 
 /// A row of the sidebar.
 enum Place: Hashable {
-    case all, videos, year(String), folder(year: String, name: String)
+    case all, videos, folders, year(String)
+    /// By its path, as a folder can be within another.
+    case folder(String)
 
     var name: String {
         switch self {
         case .all: "ライブラリ"
         case .videos: "動画"
         case .year(let year): year
-        case .folder(_, let name): name
+        case .folders: "フォルダ"
+        case .folder(let path): path.split(separator: "/").last.map(String.init) ?? path
         }
     }
 
     func holds(_ item: MediaItem) -> Bool {
         switch self {
-        case .all: true
+        case .all, .folders: true
         case .videos: item.type == .video
         case .year(let year): item.year == year
-        case .folder(let year, let name): item.year == year && item.event == name
+        case .folder(let path): item.path.hasPrefix(path + "/")
         }
     }
 }
 
 struct Year {
     let year: String
-    let folders: [String]
+    let folders: [Folder]
 }
 
 enum Dates {
@@ -68,8 +71,6 @@ final class Library {
     private(set) var media: URL?
     /// Counts up whenever other photos are to be shown.
     private(set) var revision = 0
-    /// Photos whose file was changed since they were last shown.
-    private(set) var changed: Set<String> = []
     private(set) var problem: String?
     private(set) var hasLoaded = false
     /// New files that have been read, of how many. Nil when there is nothing to wait for.
@@ -78,6 +79,11 @@ final class Library {
     /// What is being learned about the photos in the background.
     private(set) var activity: String?
     var opened: Int?
+    /// Whether the information panel is beside the open photo.
+    var showsInfo = false
+    private var covers: [String: String] = [:]
+    @ObservationIgnored private(set) var lastFolder: String?
+    @ObservationIgnored private(set) var thumbnails: Thumbnails?
     /// Whether the search field has the keys.
     var isSearching = false
 
@@ -140,6 +146,10 @@ final class Library {
         // An index that cannot be read is no loss: the scan makes a new one.
         let (saved, knowledge) = await Task.detached(priority: .userInitiated) { ((try? files.items()) ?? [], Knowledge(files: files)) }.value
         self.knowledge = knowledge
+        // Without them the folders still show their first photo.
+        covers = (try? data.covers(of: folder)) ?? [:]
+        lastFolder = nil
+        thumbnails = Thumbnails(media: folder, files: files)
         media = folder
         place = .all
         query = ""
@@ -193,15 +203,57 @@ final class Library {
 
     private func show(_ new: [MediaItem], changed: Set<String>) {
         found = new
-        self.changed = changed
+        for path in changed { thumbnails?.forget(path) }
         everything = MediaLibrary.sections(of: new)
-        years = everything.map { section in
-            // A file directly below its year has the year for its event, and no folder of its own.
-            Year(year: section.year, folders: Set(section.items.map(\.event)).subtracting([section.year]).sorted(by: >))
-        }
+        makeFolders()
         if !new.contains(where: place.holds) { place = .all }
         refresh()
         makeIndex()
+    }
+
+    private func makeFolders() {
+        years = everything.map { Year(year: $0.year, folders: Folder.all(in: $0.items, covers: covers)) }
+    }
+
+    /// The folders within the one that is shown.
+    var subfolders: [Folder] {
+        guard case .folder(let path) = place, query.isEmpty else { return [] }
+        var folders = years.first { path.hasPrefix($0.year + "/") }?.folders ?? []
+        while let next = folders.first(where: { path == $0.path || path.hasPrefix($0.path + "/") }) {
+            if next.path == path { return next.children }
+            folders = next.children
+        }
+        return []
+    }
+
+    /// From a folder within another to that one, and otherwise to all folders.
+    func goUp() {
+        guard case .folder(let path) = place else { return }
+        let parts = path.split(separator: "/")
+        go(to: parts.count > 2 ? .folder(parts.dropLast().joined(separator: "/")) : .folders)
+    }
+
+    func isCover(_ item: MediaItem) -> Bool { Folder.path(of: item).map { covers[$0] == item.path } ?? false }
+
+    func toggleCover(_ item: MediaItem) {
+        guard let media, let folder = Folder.path(of: item) else { return }
+        let file = isCover(item) ? nil : item.path
+        do {
+            try data.setCover(of: folder, to: file, in: media)
+            covers[folder] = file
+            makeFolders()
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
+
+    func about(_ item: MediaItem) async -> (places: [String], tags: [String]) { await knowledge?.about(item) ?? ([], []) }
+
+    func searchEverywhere(for new: String) {
+        place = .all
+        opened = nil
+        query = new
+        select()
     }
 
     /// The old index serves until the new one is ready. Files it does not know are not found until then.
@@ -272,6 +324,8 @@ final class Library {
     }
 
     func go(to new: Place) {
+        // Remembered by the card in the list of all folders, also when coming from a folder within it.
+        if case .folder(let path) = new { lastFolder = path.split(separator: "/").prefix(2).joined(separator: "/") }
         place = new
         opened = nil
         select()
@@ -295,7 +349,9 @@ final class Library {
         items = sections.flatMap(\.items)
         // The newest comes first.
         let days = [items.last, items.first].compactMap { $0 }.map(Dates.day)
-        period = Set(days).count > 1 ? days.joined(separator: " – ") : days.first ?? ""
+        // Of a day and only its year, the day says it all.
+        let whole = days.max { $0.count < $1.count } ?? ""
+        period = days.allSatisfy(whole.hasPrefix) ? whole : days.joined(separator: " – ")
     }
 
     func step(by distance: Int) {

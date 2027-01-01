@@ -36,6 +36,16 @@ final class Thumbnails {
         job.operation?.queuePriority = .high
     }
 
+    func image(of item: MediaItem) async -> CGImage? {
+        if let image = ready(item) { return image }
+        // Never stopped, as the one who waits must get an answer.
+        // Jobs tell their receivers apart by address, so this one has to live until then.
+        let receiver = NSObject()
+        return await withCheckedContinuation { waiting in
+            read(item, for: receiver) { image in withExtendedLifetime(receiver) { waiting.resume(returning: image) } }
+        }
+    }
+
     func stop(_ item: MediaItem, for receiver: AnyObject) {
         guard let job = jobs[item.path] else { return }
         job.receivers[ObjectIdentifier(receiver)] = nil

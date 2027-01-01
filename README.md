@@ -11,12 +11,15 @@ A native macOS viewer for local photo and video libraries, laid out like Apple's
 - **Your folder** - Chosen with Cmd+O. New, changed and deleted files are noticed at the start, whenever you come back to the app, when a disk is connected, and with Cmd+R
 - **Search** - Cmd+F. By what is in the photo, the place, text in the picture, and folder or file name. 桜, さくら, サクラ and "sakura" find the same. Several words narrow it down, and so does the place chosen in the sidebar
 - **Recognizing** - What is in new photos and the text in them is recognized in the background, on your Mac. The bottom of the sidebar shows how far it is
-- **Place names** - In Japanese and English, for photos and videos that know where they were taken. **This is the only thing that leaves your Mac**: the coordinates go to Apple's maps, the photos do not
+- **Place names** - In Japanese and English, for photos and videos that know where they were taken. **This and the map in the information panel are the only things that leave your Mac**: the coordinates go to Apple's maps, the photos do not
+- **Folders** - All folders as cards under their year, also folders within folders
+- **Covers** - Choose the photo on a folder's card with a right click in the grid or the button above an open photo. Otherwise it is the newest one
+- **Information** - Camera, settings, size, map, place and tags beside the open photo (Cmd+I). Click a tag to search for it
 - **Photo sizes** - Cmd++ and Cmd+-, or the buttons at the top right
 - **Opening** - Click a photo. Left and right arrows go to the next one, Esc goes back. Wheel, pinch or double click magnifies up to 8 times, dragging moves it
 - **Formats** - HEIC is shown directly, without making a JPEG first. Videos play in the same place
 
-Not there yet: folder covers and the information panel. Until they are, keep using Media Viewer.
+Not there yet: choosing the sort order, and clearing the cache from the menu. Until they are, keep using Media Viewer.
 
 ## Setup
 
