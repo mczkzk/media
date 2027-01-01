@@ -43,13 +43,13 @@ Never build while `compare/run.sh` runs: it would swap the app being measured.
 - **Clearing the cache** deletes only the thumbnails and reads all files again. Tags, place names and covers stay, as they take long or were chosen by hand. It refuses when the disk is not there
 - **Index version**: raise `Index.current` in `DataFolder.swift` when the scanner learns to read more from a file. Everything is then read once more, in 3 to 4 s
 - **A folder that cannot be read stops the whole scan**, and the old index stays. Otherwise a disconnected disk or a refused permission would look like deleted photos
-- **Icon**: make 5 proposals with `/mczkzk:icon` and compare them with the present one at real size. Keep the present one if none is better. Keep its colors, which go with Photos. Its faults: 14 small tiles look cluttered in the Dock, and there seems to be a Y inside the M. First candidate: a bold M with fewer tiles
+- **Icon**: two see-through mountains and the sun on white (owner's choice, 2027-01-01, `Resources/icon.svg`). A bold M in many colors looked like Gmail's. A sun in the middle or right above a peak looks like a person's head, so it stands to the right. Media Dev has no icon, to be told apart
 
 Settled while making the prototype. The owner may still change them:
 
 - **Build**: Swift Package and `build-app.sh`, as in `~/github/page-reader`. xcodegen is not installed
 - **Oldest macOS**: 26, needed by `MKReverseGeocodingRequest`
-- **Bundle ID**: `io.github.mczkzk.media.dev` for development, `io.github.mczkzk.media` planned for daily use. The data folder has the same name. Media Viewer's is `com.mediaviewer.app`
+- **Bundle ID**: `io.github.mczkzk.media.dev` for development, `io.github.mczkzk.media` for daily use. The data folder has the same name. Media Viewer's is `com.mediaviewer.app`
 - **Thumbnails**: Media Viewer's are reused (300 px, named by the MD5 of the relative path). Missing ones are made by the app
 - **ffmpeg**: not needed for AVI. AVFoundation decoded every frame of all 6 AVI files in the library (Motion JPEG). No MKV file is in the library, so MKV is untested
 
@@ -57,7 +57,7 @@ Settled while making the prototype. The owner may still change them:
 
 1. Done: prototype of the grid and the open photo
 2. Done: compared with Media Viewer, and better (below). Had it not been, the work was to stop and the owner to be asked
-3. The rest of `SPEC.md`. Done: choosing the folder, scanning, search, tags, folder cards with subfolders, covers, information panel, sort order, clearing the cache. The old year index at the right edge is replaced by the years in the sidebar. **Next**: the icon, then a signed version for daily use
+3. The rest of `SPEC.md`. Done: choosing the folder, scanning, search, tags, folder cards with subfolders, covers, information panel, sort order, clearing the cache. The old year index at the right edge is replaced by the years in the sidebar. the icon, `install.sh`. **Next**: the owner installs it and uses it for a while
 4. Replace Media Viewer when everything is there. Until then never delete `/Applications/Media Viewer.app`
 
 Still open: whether to make the repository public.
@@ -65,7 +65,7 @@ Still open: whether to make the repository public.
 ## External disk
 
 The library is on an external SSD, and macOS asks for permission per app, telling apps apart by their signature. `build-app.sh` signs without a certificate, so every build counts as a new app and is asked about again when opened from the Finder. Started from the terminal, the terminal's permission counts and nothing is asked.
-The version for daily use should be signed with the Apple Development certificate, as `~/github/page-reader/install.sh` does.
+The version for daily use (`./install.sh`, `/Applications/Media.app`) is signed with the Apple Development certificate. The owner runs it, as it asks for the keychain password.
 
 ## Traps
 

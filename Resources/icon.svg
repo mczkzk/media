@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<!-- Two see-through mountains and the sun: the usual sign for a picture, in colors that go with Apple's Photos.
+     The two peaks are also a slight M. After a change, draw this at 1024 px into icon.png with a transparent
+     surrounding, and make icon.icns from it with sips and iconutil. -->
+<defs>
+<linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#fff"/>
+<stop offset="1" stop-color="#ececef"/>
+</linearGradient>
+<mask id="left" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+<path d="M242 690 L410 400 L578 690 Z" fill="#fff" stroke="#fff" stroke-width="90" stroke-linejoin="round"/>
+</mask>
+</defs>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="url(#g)"/>
+<path d="M242 690 L410 400 L578 690 Z" fill="#ff5a5f" stroke="#ff5a5f" stroke-width="90" stroke-linejoin="round"/>
+<path d="M526 690 L654 480 L782 690 Z" fill="#2fa8f5" stroke="#2fa8f5" stroke-width="90" stroke-linejoin="round"/>
+<g mask="url(#left)">
+<path d="M526 690 L654 480 L782 690 Z" fill="#8a3fd6" stroke="#8a3fd6" stroke-width="90" stroke-linejoin="round"/>
+</g>
+<circle cx="764" cy="356" r="60" fill="#ffb81a"/>
+</svg>

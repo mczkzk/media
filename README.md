@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="Resources/icon.png" alt="Media" width="128">
+</p>
+
 # Media
 
 A native macOS viewer for local photo and video libraries, laid out like Apple's Photos. It is being written in Swift to take the place of [Media Viewer](https://github.com/mczkzk/media-viewer), which is made with Tauri.
@@ -20,7 +24,7 @@ A native macOS viewer for local photo and video libraries, laid out like Apple's
 - **Opening** - Click a photo. Left and right arrows go to the next one, Esc goes back. Wheel, pinch or double click magnifies up to 8 times, dragging moves it
 - **Formats** - HEIC is shown directly, without making a JPEG first. Videos play in the same place
 
-What Media Viewer does is there, except that MKV videos are untested. Keep it until this app has its icon and is installed for daily use.
+What Media Viewer does is there, except that MKV videos are untested. Keep it until this app has proven itself in daily use.
 
 ## Setup
 
@@ -32,6 +36,8 @@ What Media Viewer does is there, except that MKV videos are untested. Keep it un
 ```
 
 Started this way, it uses the terminal's permission to read an external disk. Opened from the Finder, macOS asks for that permission again after every build.
+
+For daily use, `./install.sh` puts `Media.app` into /Applications. It needs an Apple Development certificate (free, made in Xcode's settings), so that macOS asks for the disk only once. Media Dev and Media keep their data apart; the first installation copies what Media Dev has learned.
 
 If Media Viewer has been used on this Mac, the first start copies its folder setting, file list, tags, covers and thumbnails. The two apps share nothing after that.
 
@@ -45,5 +51,9 @@ compare/folders.sh          # files that come, go and change while the app is op
 compare/look.sh <folder>    # checks the sidebar places and draws each screen into <folder>
 compare/run.sh 2            # speed against Media Viewer, about 2 minutes a round
 ```
+
+## Icon
+
+Two see-through mountains and the sun, the usual sign for a picture. The source is [`Resources/icon.svg`](Resources/icon.svg).
 
 Decisions and measurements are in [CLAUDE.md](CLAUDE.md).
