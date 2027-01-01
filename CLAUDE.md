@@ -14,6 +14,7 @@ All app data goes below Application Support and nowhere else. That is why nothin
 swift test
 ./build-app.sh                                 # .build/Media Dev.app
 ".build/Media Dev.app/Contents/MacOS/Media"    # start it from the terminal, see "External disk"
+compare/folders.sh                             # files that come, go and change, on made-up photos with data of their own
 compare/look.sh <folder>                       # checks places, draws screens (private photos: never into the repository)
 compare/run.sh 2                               # speed against Media Viewer
 MEASURE=scroll (or turns)                      # only half of the app's own measurement, for a quick check
@@ -31,6 +32,9 @@ Never build while `compare/run.sh` runs: it would swap the app being measured.
 - **Reading ahead**: two photos in the direction of travel and one behind (`ViewerBox.show`). In the grid, one to four screens depending on speed (`GridController.scrolled`)
 - **Kana conversion**: save the result, do not compute it at every start
 - **Data taken over**: tags (`cache/tags.json`), covers (`covers.json`), chosen folder (`settings.json`). Copied once at the first start, along with the index and thumbnails
+- **Data layout**: `settings.json` and `covers.json` at the top, and `libraries/<MD5 of the media folder's path>/` with `index.json`, `tags.json` and `thumbnails/`. Apart for each media folder, because two folders can hold different photos under the same relative path
+- **New files**: looked for at the start, on coming to the front, when a disk is mounted and with Cmd+R. Only new and changed files are opened (by size and date). Listing all 7,576 takes 0.07 s, reading them all 3 to 4 s
+- **A folder that cannot be read stops the whole scan**, and the old index stays. Otherwise a disconnected disk or a refused permission would look like deleted photos
 - **Icon**: make 5 proposals with `/mczkzk:icon` and compare them with the present one at real size. Keep the present one if none is better. Keep its colors, which go with Photos. Its faults: 14 small tiles look cluttered in the Dock, and there seems to be a Y inside the M. First candidate: a bold M with fewer tiles
 
 Settled while making the prototype. The owner may still change them:
@@ -45,7 +49,7 @@ Settled while making the prototype. The owner may still change them:
 
 1. Done: prototype of the grid and the open photo
 2. Done: compared with Media Viewer, and better (below). Had it not been, the work was to stop and the owner to be asked
-3. **Next**: the rest of `SPEC.md`: scanning and choosing the folder, search with kana, tags, covers, folder view with subfolders, sort order, information panel, menus
+3. The rest of `SPEC.md`. Done: choosing the folder, scanning. **Next**: search with kana, then tags, covers, information panel, folder view with subfolders, sort order, menus
 4. Replace Media Viewer when everything is there. Until then never delete `/Applications/Media Viewer.app`
 
 Still open: whether to make the repository public.
@@ -61,6 +65,10 @@ The version for daily use should be signed with the Apple Development certificat
 - `NSCollectionViewPrefetching` asks too late when scrolling fast: 3% to 51% of the photos were still gray. That is why the grid reads ahead itself
 - The flow layout keeps its old item size when only the width changes, so it is invalidated by hand (`GridController.widened`)
 - Pictures from `compare/look.sh` leave glass, the sidebar and video black. That is the way they are drawn, not a fault of the app
+
+- `NSCollectionView.indexPathsForVisibleItems` also holds items above the visible area. Use `GridController.topPath` for the first one in sight
+- Against Media Viewer's index, 68 dates differ. Its dates there are when the file was made, although the files do hold the time they were taken. The bundled ffprobe was found without permission to run, which may be why for the videos
+- ImageIO leaves out Exif dates with milliseconds (Microsoft Pix), so `Scanner.rawTime` reads those as text
 
 ## Measurements (2027-01-01)
 

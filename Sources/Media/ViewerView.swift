@@ -49,6 +49,7 @@ final class ViewerBox: NSView {
     private let unreadable = NSTextField(labelWithString: "このファイルを読み込めません")
     private var player: AVPlayerView?
     private var index: Int?
+    private var path: String?
     private var keys: Any?
     private var reading: Task<Void, Never>?
 
@@ -99,15 +100,22 @@ final class ViewerBox: NSView {
     }
 
     func show(_ new: Int) {
-        guard new != index else { return }
+        let item = library.items[new]
+        guard item.path != path else {
+            // The same photo at another number, because files have come or gone before it.
+            if shownIndex != nil { shownIndex = new }
+            index = new
+            return
+        }
         let goesBack = new < (index ?? 0)
         index = new
+        path = item.path
+        shownIndex = nil
         reading?.cancel()
         player?.player?.pause()
         player?.removeFromSuperview()
         player = nil
 
-        let item = library.items[new]
         let order = goesBack ? [-1, -2, 1] : [1, 2, -1]
         let beside = order.map { new + $0 }.filter(library.items.indices.contains).map { library.items[$0] }
         if item.type == .video {
@@ -123,7 +131,7 @@ final class ViewerBox: NSView {
             let photo = await photos.photo(item, in: media, longestSide: longestSide)
             guard !Task.isCancelled else { return }
             photoView.show(photo)
-            shownIndex = photo == nil ? nil : new
+            shownIndex = photo == nil ? nil : index
             unreadable.isHidden = photo != nil
             photos.prepare(beside, beside: item, in: media)
         }
@@ -139,11 +147,11 @@ final class ViewerBox: NSView {
     }
 
     private func readFullSize() {
-        guard let index else { return }
-        let url = media.appending(path: library.items[index].path)
+        guard let path else { return }
+        let url = media.appending(path: path)
         Task {
             let photo = await Task.detached(priority: .userInitiated) { Decoding.photo(at: url) }.value
-            if index == self.index, let photo { photoView.sharpen(photo) }
+            if path == self.path, let photo { photoView.sharpen(photo) }
         }
     }
 

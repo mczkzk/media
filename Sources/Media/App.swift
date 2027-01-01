@@ -9,11 +9,17 @@ struct MediaApp: App {
         Window("Media", id: "main") {
             MainView(library: library)
                 .task { await library.load() }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in library.rescan() }
+                .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in library.rescan() }
                 .task { await Measure.runIfAsked(library) }
         }
         .defaultSize(width: 1400, height: 900)
         .commands {
             SidebarCommands()
+            CommandGroup(replacing: .newItem) {
+                Button("フォルダを選択…") { chooseFolder(for: library) }.keyboardShortcut("o")
+                Button("新しいファイルを確認") { library.rescan() }.keyboardShortcut("r").disabled(library.media == nil || library.isScanning)
+            }
             CommandGroup(before: .sidebar) {
                 Button("拡大") { library.resize(by: 1) }.keyboardShortcut("+").disabled(!library.canResize(by: 1))
                 Button("縮小") { library.resize(by: -1) }.keyboardShortcut("-").disabled(!library.canResize(by: -1))
@@ -21,6 +27,18 @@ struct MediaApp: App {
             }
         }
     }
+}
+
+@MainActor
+private func chooseFolder(for library: Library) {
+    let panel = NSOpenPanel()
+    panel.canChooseDirectories = true
+    panel.canChooseFiles = false
+    panel.message = "写真のフォルダを選んでください"
+    panel.prompt = "選択"
+    panel.directoryURL = library.media
+    guard panel.runModal() == .OK, let folder = panel.url else { return }
+    Task { await library.choose(folder) }
 }
 
 /// Laid out as Apple's Photos is: places on the left, the photos without any frame on the right.
@@ -41,16 +59,30 @@ struct MainView: View {
     }
 
     @ViewBuilder private var detail: some View {
-        if let problem = library.problem {
-            ContentUnavailableView("写真を読み込めません", systemImage: "photo.badge.exclamationmark", description: Text(problem))
-        } else if let media = library.media {
+        if let media = library.media, let files = library.files, !library.items.isEmpty {
             ZStack {
                 // Stays below the open photo, so that going back finds it as it was.
-                GridView(library: library, media: media, sections: library.sections, side: library.side)
-                if let index = library.opened { ViewerView(library: library, media: media, index: index) }
+                GridView(library: library, media: media, files: files, revision: library.revision, side: library.side).id(media)
+                if let index = library.opened { ViewerView(library: library, media: media, index: index).id(media) }
             }
+        } else if let problem = library.problem {
+            nothing("写真を読み込めません", "photo.badge.exclamationmark", problem)
+        } else if library.isScanning || !library.hasLoaded {
+            ProgressView(library.progress.map { "読み込み中 \($0.done) / \($0.of)" } ?? "読み込み中")
+        } else if library.media == nil {
+            nothing("写真のフォルダを選んでください", "folder", "中が「年 / イベント / 写真」の順に分かれているフォルダです。写真と動画は読むだけで、変更しません。")
         } else {
-            ProgressView()
+            nothing("写真や動画が見つかりません", "photo.on.rectangle", "「年 / イベント / 写真」の順に分かれているフォルダを選んでください。")
+        }
+    }
+
+    private func nothing(_ title: String, _ symbol: String, _ text: String) -> some View {
+        ContentUnavailableView {
+            Label(title, systemImage: symbol)
+        } description: {
+            Text(text)
+        } actions: {
+            Button("フォルダを選択…") { chooseFolder(for: library) }
         }
     }
 
@@ -60,7 +92,9 @@ struct MainView: View {
 
     private var subtitle: String {
         if let item = openedItem, let index = library.opened { return "\(item.filename)  \(index + 1) / \(library.items.count)" }
-        return library.period
+        if let progress = library.progress { return "新しいファイルを読み込み中 \(progress.done) / \(progress.of)" }
+        // What is shown then is the library as it was the last time.
+        return library.problem ?? library.period
     }
 
     @ToolbarContentBuilder private var tools: some ToolbarContent {

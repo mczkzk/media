@@ -1,7 +1,7 @@
 import Foundation
 
 /// A photo or video, as the index of Media Viewer describes it.
-public struct MediaItem: Codable, Sendable {
+public struct MediaItem: Codable, Equatable, Sendable {
     public enum Kind: String, Codable, Sendable { case image, video }
 
     /// Path below the media folder, such as "2025/20250412_Trip/IMG_0001.HEIC".
@@ -12,14 +12,19 @@ public struct MediaItem: Codable, Sendable {
     public let type: Kind
     /// When it was taken, in milliseconds since 1970. The name is the one in the index file.
     public let mtime: Double
+    /// Size and date of the file when it was read, to notice a change. Not in an index made by Media Viewer.
+    public let size: Int?
+    public let modified: Double?
 
-    public init(path: String, year: String, event: String, filename: String, type: Kind, mtime: Double) {
+    public init(path: String, year: String, event: String, filename: String, type: Kind, mtime: Double, size: Int? = nil, modified: Double? = nil) {
         self.path = path
         self.year = year
         self.event = event
         self.filename = filename
         self.type = type
         self.mtime = mtime
+        self.size = size
+        self.modified = modified
     }
 }
 

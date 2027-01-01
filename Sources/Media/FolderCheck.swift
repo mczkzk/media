@@ -1,0 +1,109 @@
+import AppKit
+import ImageIO
+import MediaLibrary
+import UniformTypeIdentifiers
+
+/// Lets files come, go and change below an open window, and looks whether the app keeps up: see compare/folders.sh.
+/// Works on photos it makes itself in a temporary folder, with data of its own.
+@MainActor
+enum FolderCheck {
+    private static var hasFailed = false
+
+    static func run(_ library: Library, in content: NSView) async {
+        let root = URL.temporaryDirectory.appending(path: "media-check-" + UUID().uuidString)
+        let one = root.appending(path: "one"), two = root.appending(path: "two"), red = CGColor(red: 1, green: 0, blue: 0, alpha: 1)
+        let green = CGColor(red: 0, green: 1, blue: 0, alpha: 1), blue = CGColor(red: 0, green: 0, blue: 1, alpha: 1)
+        for number in 0..<400 { make(one, "2024/trip/\(number).jpg", red, minute: number) }
+        make(two, "2024/trip/7.jpg", blue, minute: 7)
+
+        expect(library.media == nil && library.hasLoaded, "starts without a folder")
+        await library.choose(one)
+        await settle(library)
+        expect(library.items.count == 400, "finds the photos")
+        guard let grid = Measure.find(NSCollectionView.self, in: content), let scroll = grid.enclosingScrollView else { return expect(false, "has a grid") }
+        func cell(_ path: String) -> ThumbnailCell? { grid.visibleItems().compactMap { $0 as? ThumbnailCell }.first { $0.shown?.path == path } }
+        func top() -> String? { (grid.delegate as? GridController)?.topPath.map { library.sections[$0.section].items[$0.item].path } }
+
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 2000))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try? await Task.sleep(for: .milliseconds(500))
+        let before = top()
+        for number in 0..<30 { make(one, "2025/new/\(number).jpg", green, minute: number) }
+        await settle(library)
+        expect(library.items.count == 430 && library.years.map(\.year) == ["2025", "2024"], "finds new photos")
+        expect(before != nil && top() == before, "stays at the same photos: \(before ?? "-"), \(top() ?? "-")")
+
+        library.resize(by: 1)
+        try? await Task.sleep(for: .milliseconds(300))
+        let row = library.items.firstIndex { $0.path == top() }.map { library.items[$0..<min($0 + 12, library.items.count)].map(\.path) } ?? []
+        expect(before.map(row.contains) == true, "also when they are made larger")
+
+        library.opened = library.items.firstIndex { $0.path == "2024/trip/200.jpg" }
+        try? await Task.sleep(for: .milliseconds(500))
+        try? FileManager.default.removeItem(at: one.appending(path: "2025/new/3.jpg"))
+        await settle(library)
+        expect(library.items.count == 429, "notices a photo that is gone")
+        expect(library.opened.map { library.items[$0].path } == "2024/trip/200.jpg", "keeps the open photo open")
+        expect(Measure.find(ViewerBox.self, in: content)?.shownIndex == library.opened, "and knows its new number")
+
+        library.go(to: .folder(year: "2024", name: "trip"))
+        try? await Task.sleep(for: .milliseconds(500))
+        expect(color(cell("2024/trip/399.jpg")) == "red", "shows the thumbnail")
+        make(one, "2024/trip/399.jpg", green, minute: 399)
+        await settle(library)
+        expect(color(cell("2024/trip/399.jpg")) == "green", "makes a new thumbnail for a changed photo")
+        expect(library.place == .folder(year: "2024", name: "trip"), "stays in the folder")
+
+        let away = root.appending(path: "away")
+        try? FileManager.default.moveItem(at: one, to: away)
+        await settle(library)
+        expect(library.items.count == 400 && library.problem != nil, "keeps what it knows when the disk is gone")
+        try? FileManager.default.moveItem(at: away, to: one)
+        await settle(library)
+        expect(library.items.count == 400 && library.problem == nil, "and goes on when it is back")
+
+        await library.choose(two)
+        await settle(library)
+        guard let other = Measure.find(NSCollectionView.self, in: content) else { return expect(false, "shows the other folder") }
+        expect(library.items.count == 1 && color(other.visibleItems().first as? ThumbnailCell) == "blue", "does not mix up photos of the same name in another folder")
+        await library.choose(one)
+        expect(library.items.count == 429, "knows the first folder at once when it is chosen again")
+        await settle(library)
+        try? FileManager.default.removeItem(at: root)
+        exit(hasFailed ? 1 : 0)
+    }
+
+    private static func expect(_ isRight: Bool, _ what: String) {
+        print(isRight ? "ok" : "FAILED", what)
+        if !isRight { hasFailed = true }
+    }
+
+    /// Looks again, and waits until the thumbnails are there too.
+    private static func settle(_ library: Library) async {
+        library.rescan()
+        while library.isScanning { try? await Task.sleep(for: .milliseconds(20)) }
+        try? await Task.sleep(for: .milliseconds(700))
+    }
+
+    private static func make(_ root: URL, _ path: String, _ color: CGColor, minute: Int) {
+        let url = root.appending(path: path)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let context = CGContext(data: nil, width: 300, height: 200, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        context.setFillColor(color)
+        context.fill([CGRect(x: 0, y: 0, width: 300, height: 200)])
+        let time = String(format: "%@:05:01 %02d:%02d:00", String(path.prefix(4)), 8 + minute / 60, minute % 60)
+        let file = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(file, context.makeImage()!, [kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: time]] as CFDictionary)
+        CGImageDestinationFinalize(file)
+    }
+
+    private static func color(_ cell: ThumbnailCell?) -> String {
+        guard let contents = cell?.view.layer?.contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else { return "none" }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        context?.draw(contents as! CGImage, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return ["red", "green", "blue"][pixel.prefix(3).enumerated().max { $0.element < $1.element }!.offset]
+    }
+}

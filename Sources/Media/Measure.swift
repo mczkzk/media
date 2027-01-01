@@ -13,6 +13,14 @@ enum Measure {
             print("FAILED: took too long")
             exit(1)
         }
+        if part == "folders" {
+            while !library.hasLoaded { try? await Task.sleep(for: .milliseconds(50)) }
+            guard let window = NSApp.windows.first(where: \.isVisible), let content = window.contentView else { print("FAILED: no window"); exit(1) }
+            window.level = .floating
+            window.orderFrontRegardless()
+            await FolderCheck.run(library, in: content)
+            exit(1)
+        }
         while library.items.isEmpty {
             if let problem = library.problem { print("FAILED: \(problem)"); exit(1) }
             try? await Task.sleep(for: .milliseconds(50))
@@ -124,7 +132,7 @@ enum Measure {
         exit(0)
     }
 
-    private static func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+    static func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
         if let view = view as? T { return view }
         for child in view.subviews { if let found = find(type, in: child) { return found } }
         return nil

@@ -6,6 +6,7 @@ const { PUBLIC, DATA, CONVERTED } = process.env;
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
 const read = (name) => JSON.parse(fs.readFileSync(path.join(DATA, name)));
 const base = read('settings.json').mediaBasePath;
+const library = 'libraries/' + crypto.createHash('md5').update(base).digest('hex') + '/';
 
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent(req.url.split('?')[0]);
@@ -14,11 +15,11 @@ const server = http.createServer((req, res) => {
   if (url.startsWith('/invoke/')) {
     const answers = {
       get_stored_path: () => base,
-      get_thumbnail_cache_dir: () => path.join(DATA, 'cache/thumbnails'),
+      get_thumbnail_cache_dir: () => path.join(DATA, library, 'thumbnails'),
       get_video_server_port: () => server.address().port,
       get_covers: () => read('covers.json')[base] || {},
-      scan_media: () => read('cache/index.json'),
-      get_tags: () => read('cache/tags.json').tags,
+      scan_media: () => read(library + 'index.json'),
+      get_tags: () => read(library + 'tags.json').tags,
     };
     const answer = answers[url.slice(8)];
     return answer ? send(JSON.stringify(answer()), 'application/json') : res.writeHead(501).end();

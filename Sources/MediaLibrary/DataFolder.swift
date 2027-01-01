@@ -1,6 +1,10 @@
 import CryptoKit
 import Foundation
 
+private func md5(_ text: String) -> String {
+    Insecure.MD5.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+}
+
 /// Where the app keeps its own files. Nothing is ever written anywhere else.
 public struct DataFolder: Sendable {
     public let url: URL
@@ -9,40 +13,67 @@ public struct DataFolder: Sendable {
 
     public init(bundleID: String) { url = .applicationSupportDirectory.appending(path: bundleID) }
 
-    var settings: URL { url.appending(path: "settings.json") }
-    var index: URL { url.appending(path: "cache/index.json") }
-    public var thumbnails: URL { url.appending(path: "cache/thumbnails") }
+    private struct Settings: Codable { let mediaBasePath: String }
 
-    /// Copies what Media Viewer has already made, so that the two apps never share a file.
-    /// What is here already is left as it is.
-    public func copyMissing(from old: DataFolder) throws {
-        let files = FileManager.default
-        try files.createDirectory(at: url.appending(path: "cache"), withIntermediateDirectories: true)
-        for name in ["settings.json", "covers.json", "cache/index.json", "cache/tags.json", "cache/thumbnails"] {
-            let source = old.url.appending(path: name), copy = url.appending(path: name)
-            guard files.fileExists(atPath: source.path), !files.fileExists(atPath: copy.path) else { continue }
-            // Under another name until it is complete, or a copy that was broken off would pass for a whole one.
-            let partial = copy.appendingPathExtension("partial")
-            if files.fileExists(atPath: partial.path) { try files.removeItem(at: partial) }
-            try files.copyItem(at: source, to: partial)
-            try files.moveItem(at: partial, to: copy)
-        }
-        try files.createDirectory(at: thumbnails, withIntermediateDirectories: true)
+    var settings: URL { url.appending(path: "settings.json") }
+
+    /// What is known about one media folder. Each has its own, as two folders may hold different photos under the same name.
+    public func library(of media: URL) -> LibraryFolder {
+        LibraryFolder(url: url.appending(path: "libraries/" + md5(media.path)))
     }
 
-    public func mediaFolder() throws -> URL {
-        struct Settings: Decodable { let mediaBasePath: String }
+    /// Nil until a folder has been chosen.
+    public func mediaFolder() throws -> URL? {
+        guard FileManager.default.fileExists(atPath: settings.path) else { return nil }
         let settings = try JSONDecoder().decode(Settings.self, from: Data(contentsOf: settings))
         return URL(filePath: settings.mediaBasePath, directoryHint: .isDirectory)
     }
 
+    public func setMediaFolder(_ media: URL) throws {
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        try JSONEncoder().encode(Settings(mediaBasePath: media.path)).write(to: settings, options: .atomic)
+    }
+
+    /// Copies what Media Viewer has already made, so that the two apps never share a file.
+    /// What is here already is left as it is.
+    public func copyMissing(from old: DataFolder) throws {
+        guard let media = try old.mediaFolder() else { return }
+        let library = library(of: media).url
+        try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+        for name in ["settings.json", "covers.json"] { try copy(old.url.appending(path: name), to: url.appending(path: name)) }
+        for name in ["index.json", "tags.json", "thumbnails"] { try copy(old.url.appending(path: "cache/" + name), to: library.appending(path: name)) }
+    }
+
+    private func copy(_ source: URL, to copy: URL) throws {
+        let files = FileManager.default
+        guard files.fileExists(atPath: source.path), !files.fileExists(atPath: copy.path) else { return }
+        // Under another name until it is complete, or a copy that was broken off would pass for a whole one.
+        let partial = copy.appendingPathExtension("partial")
+        if files.fileExists(atPath: partial.path) { try files.removeItem(at: partial) }
+        try files.copyItem(at: source, to: partial)
+        try files.moveItem(at: partial, to: copy)
+    }
+}
+
+public struct LibraryFolder: Sendable {
+    public let url: URL
+
+    var index: URL { url.appending(path: "index.json") }
+    var thumbnails: URL { url.appending(path: "thumbnails") }
+
     public func items() throws -> [MediaItem] {
-        try JSONDecoder().decode([MediaItem].self, from: Data(contentsOf: index))
+        guard FileManager.default.fileExists(atPath: index.path) else { return [] }
+        return try JSONDecoder().decode([MediaItem].self, from: Data(contentsOf: index))
+    }
+
+    public func save(_ items: [MediaItem]) throws {
+        try FileManager.default.createDirectory(at: thumbnails, withIntermediateDirectories: true)
+        try JSONEncoder().encode(items).write(to: index, options: .atomic)
     }
 
     /// Named as Media Viewer names them, so that its thumbnails can be used.
-    public func thumbnail(of path: String) -> URL {
-        let hash = Insecure.MD5.hash(data: Data(path.utf8)).map { String(format: "%02x", $0) }.joined()
-        return thumbnails.appending(path: hash + ".jpg")
-    }
+    public func thumbnail(of path: String) -> URL { thumbnails.appending(path: md5(path) + ".jpg") }
+
+    /// For a photo that has been changed since, so that a new one is made.
+    public func forgetThumbnail(of path: String) { try? FileManager.default.removeItem(at: thumbnail(of: path)) }
 }

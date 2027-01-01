@@ -30,8 +30,8 @@ public enum Decoding {
     }
 
     /// The thumbnail already made, or a new one, which is saved for the next time.
-    public static func thumbnail(of item: MediaItem, in media: URL, data: DataFolder) -> CGImage? {
-        let saved = data.thumbnail(of: item.path)
+    public static func thumbnail(of item: MediaItem, in media: URL, files: LibraryFolder) -> CGImage? {
+        let saved = files.thumbnail(of: item.path)
         if let photo = photo(at: saved) { return photo.image }
         let original = media.appending(path: item.path)
         let whole = item.type == .image ? photo(at: original, longestSide: 800)?.image : frame(of: original)

@@ -8,11 +8,12 @@ A native macOS viewer for local photo and video libraries, laid out like Apple's
 
 - **Library** - Every photo and video in one grid, newest first, under its year
 - **Sidebar** - All, videos only, a year, or one event folder
+- **Your folder** - Chosen with Cmd+O. New, changed and deleted files are noticed at the start, whenever you come back to the app, when a disk is connected, and with Cmd+R
 - **Photo sizes** - Cmd++ and Cmd+-, or the buttons at the top right
 - **Opening** - Click a photo. Left and right arrows go to the next one, Esc goes back. Wheel, pinch or double click magnifies up to 8 times, dragging moves it
 - **Formats** - HEIC is shown directly, without making a JPEG first. Videos play in the same place
 
-Not there yet: choosing the folder, looking for new files, search, tags, folder covers, and the information panel. Until they are, keep using Media Viewer.
+Not there yet: search, tags, folder covers, and the information panel. Until they are, keep using Media Viewer.
 
 ## Setup
 
@@ -25,14 +26,15 @@ Not there yet: choosing the folder, looking for new files, search, tags, folder 
 
 Started this way, it uses the terminal's permission to read an external disk. Opened from the Finder, macOS asks for that permission again after every build.
 
-The first start copies the folder setting, file list, tags, covers and thumbnails of Media Viewer, which has to have been used on this Mac before. The two apps share nothing after that.
+If Media Viewer has been used on this Mac, the first start copies its folder setting, file list, tags, covers and thumbnails. The two apps share nothing after that.
 
 Media folders are `YEAR/EVENT/files`. Deeper folders are fine.
 
 ## Development
 
 ```sh
-swift test                  # ordering, data copy, decoding, zoom
+swift test                  # ordering, scanning, data copy, decoding, zoom
+compare/folders.sh          # files that come, go and change while the app is open, on made-up photos
 compare/look.sh <folder>    # checks the sidebar places and draws each screen into <folder>
 compare/run.sh 2            # speed against Media Viewer, about 2 minutes a round
 ```

@@ -23,20 +23,83 @@ private func temporaryFolder() throws -> URL {
 
 @Test func thumbnailNameMatchesMediaViewer() {
     // From `md5 -s "2025/東京/a.jpg"`, which is how Media Viewer names it.
-    let name = DataFolder(url: URL(filePath: "/x")).thumbnail(of: "2025/東京/a.jpg").lastPathComponent
+    let name = LibraryFolder(url: URL(filePath: "/x")).thumbnail(of: "2025/東京/a.jpg").lastPathComponent
     #expect(name == "6c3032266a5fe2b2f2f1fc1f01797226.jpg")
 }
 
 @Test func copyLeavesTheOldDataAndWhatIsHereAlone() throws {
     let old = DataFolder(url: try temporaryFolder()), new = DataFolder(url: try temporaryFolder())
-    try FileManager.default.createDirectory(at: old.thumbnails, withIntermediateDirectories: true)
-    try Data("old".utf8).write(to: old.settings)
-    try Data("covers".utf8).write(to: old.url.appending(path: "covers.json"))
-    try Data("new".utf8).write(to: new.settings)
+    let photos = URL(filePath: "/photos", directoryHint: .isDirectory), others = URL(filePath: "/others", directoryHint: .isDirectory)
+    try old.setMediaFolder(photos)
+    try new.setMediaFolder(others)
+    try FileManager.default.createDirectory(at: old.url.appending(path: "cache"), withIntermediateDirectories: true)
+    try JSONEncoder().encode([item("2025/a/1")]).write(to: old.url.appending(path: "cache/index.json"))
     try new.copyMissing(from: old)
-    #expect(try Data(contentsOf: new.settings) == Data("new".utf8))
-    #expect(try Data(contentsOf: new.url.appending(path: "covers.json")) == Data("covers".utf8))
-    #expect(try Data(contentsOf: old.settings) == Data("old".utf8))
+    #expect(try new.mediaFolder()?.path == "/others")
+    #expect(try new.library(of: photos).items().map(\.path) == ["2025/a/1"])
+    #expect(try new.library(of: others).items().isEmpty)
+    #expect(try old.mediaFolder()?.path == "/photos")
+}
+
+/// A folder of files that hold nothing but text, each written below `root`.
+private func write(_ paths: [String], in root: URL) throws {
+    for path in paths {
+        let url = root.appending(path: path)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(path.utf8).write(to: url)
+    }
+}
+
+@Test func scanFindsWhatMediaViewerFinds() async throws {
+    let root = try temporaryFolder()
+    try write(["2024/trip/a.JPG", "2024/trip/b.mp4", "2024/trip/.hidden.jpg", "2024/trip/notes.txt", "2024/trip/day2/c.heic", "2023/alone.png", "beside.jpg", ".x/y/z.jpg"], in: root)
+    let found = try await Scanner(media: root).scan(known: []).sorted { $0.path < $1.path }
+    #expect(found.map(\.path) == ["2023/alone.png", "2024/trip/a.JPG", "2024/trip/b.mp4", "2024/trip/day2/c.heic"])
+    #expect(found.map(\.event) == ["2023", "trip", "trip", "trip"])
+    #expect(found.map(\.type) == [.image, .image, .video, .image])
+}
+
+@Test func scanReadsOnlyWhatIsNewOrChanged() async throws {
+    let root = try temporaryFolder()
+    try write(["2024/a/1.jpg", "2024/a/2.jpg", "2024/a/3.jpg"], in: root)
+    let first = try await Scanner(media: root).scan(known: [])
+    // 1 is as it was, 2 comes from Media Viewer's index, 3 had another size, 4 is new, 5 is gone.
+    let known = first.compactMap { old -> MediaItem? in
+        switch old.filename {
+        case "1.jpg": MediaItem(path: old.path, year: old.year, event: old.event, filename: old.filename, type: .image, mtime: 11, size: old.size, modified: old.modified)
+        case "2.jpg": item(old.path, 22)
+        default: MediaItem(path: old.path, year: old.year, event: old.event, filename: old.filename, type: .image, mtime: 33, size: 1, modified: old.modified)
+        }
+    } + [item("2024/a/5.jpg", 55)]
+    try write(["2024/a/4.jpg"], in: root)
+    nonisolated(unsafe) var opened = 0
+    let second = try await Scanner(media: root).scan(known: known) { _, count in opened = count }
+    let times = Dictionary(uniqueKeysWithValues: second.map { ($0.filename, $0.mtime) })
+    #expect(opened == 3)
+    #expect(times.keys.sorted() == ["1.jpg", "2.jpg", "3.jpg", "4.jpg"])
+    #expect(times["1.jpg"] == 11)
+    #expect(["2.jpg", "3.jpg", "4.jpg"].allSatisfy { times[$0]! > 1000 })
+    // Saved and read again, nothing looks changed.
+    let files = LibraryFolder(url: try temporaryFolder())
+    try files.save(second)
+    #expect(try files.items() == second)
+    #expect(try await Scanner(media: root).scan(known: files.items()) == second)
+}
+
+@Test func scanFailsRatherThanLosePhotos() async throws {
+    let root = try temporaryFolder()
+    await #expect(throws: ScanError.missing(root.path + "/none")) { try await Scanner(media: root.appending(path: "none")).scan(known: []) }
+    try write(["2024/a/1.jpg"], in: root)
+    let locked = root.appending(path: "2024/a")
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
+    await #expect(throws: ScanError.self) { try await Scanner(media: root).scan(known: []) }
+}
+
+@Test func timesAreTheClockWhereItWasTaken() {
+    #expect(Scanner.milliseconds("2026:04:16 12:08:00") == 1_776_341_280_000)
+    #expect(Scanner.milliseconds("2026-04-16T12:08:00+0900") == 1_776_341_280_000)
+    #expect(Scanner.milliseconds("0000:00:00 00:00:00") == nil)
 }
 
 @Test func decodesSmallerAndTurned() throws {

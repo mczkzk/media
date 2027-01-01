@@ -8,7 +8,7 @@ work=$(mktemp -d)
 mkdir "$work/converted"
 export PUBLIC="$HOME/github/media-viewer/public" CONVERTED="$work/converted"
 export DATA="$HOME/Library/Application Support/io.github.mczkzk.media.dev"
-if [ ! -d "$DATA/cache/thumbnails" ]; then echo "Open Media Dev once first: it copies the data." >&2; exit 1; fi
+if [ ! -d "$DATA/libraries" ]; then echo "Open Media Dev once first: it copies the data." >&2; exit 1; fi
 swiftc -O compare/window.swift -o "$work/window"
 node compare/server.js > "$work/port" &
 server=$!

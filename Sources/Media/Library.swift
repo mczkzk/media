@@ -64,38 +64,128 @@ final class Library {
     private(set) var years: [Year] = []
     private(set) var period = ""
     private(set) var media: URL?
+    /// Counts up whenever other photos are to be shown.
+    private(set) var revision = 0
+    /// Photos whose file was changed since they were last shown.
+    private(set) var changed: Set<String> = []
     private(set) var problem: String?
+    private(set) var hasLoaded = false
+    /// New files that have been read, of how many. Nil when there is nothing to wait for.
+    private(set) var progress: (done: Int, of: Int)?
+    private(set) var isScanning = false
     var opened: Int?
 
     /// Smallest width of a photo in the grid.
     private(set) var side: CGFloat = 150
     private static let sides: [CGFloat] = [70, 100, 150, 200, 280]
 
+    @ObservationIgnored private var found: [MediaItem] = []
     @ObservationIgnored private var everything: [YearSection] = []
-    @ObservationIgnored let data = DataFolder(bundleID: Bundle.main.bundleIdentifier ?? "io.github.mczkzk.media.dev")
+    @ObservationIgnored private var scan: Task<Void, Never>?
+    /// DATA is for checks, which must not touch the real one.
+    @ObservationIgnored private let data = ProcessInfo.processInfo.environment["DATA"].map { DataFolder(url: URL(filePath: $0)) }
+        ?? DataFolder(bundleID: Bundle.main.bundleIdentifier ?? "io.github.mczkzk.media.dev")
+
+    /// What the app has made for the folder that is shown.
+    var files: LibraryFolder? { media.map(data.library) }
 
     func load() async {
         let data = data
         do {
-            let (found, folder) = try await Task.detached(priority: .userInitiated) {
-                try data.copyMissing(from: DataFolder(bundleID: "com.mediaviewer.app"))
-                return (MediaLibrary.sections(of: try data.items()), try data.mediaFolder())
+            let folder = try await Task.detached(priority: .userInitiated) {
+                if ProcessInfo.processInfo.environment["DATA"] == nil { try data.copyMissing(from: DataFolder(bundleID: "com.mediaviewer.app")) }
+                return try data.mediaFolder()
             }.value
-            everything = found
-            years = found.map { section in
-                // A file directly below its year has the year for its event, and no folder of its own.
-                Year(year: section.year, folders: Set(section.items.map(\.event)).subtracting([section.year]).sorted(by: >))
-            }
-            media = folder
-            go(to: .all)
+            if let folder { await show(folder) }
+        } catch {
+            problem = error.localizedDescription
+        }
+        hasLoaded = true
+    }
+
+    func choose(_ folder: URL) async {
+        guard folder.path != media?.path else { return rescan() }
+        do {
+            try data.setMediaFolder(folder)
+            await show(folder)
         } catch {
             problem = error.localizedDescription
         }
     }
 
+    /// First as it was the last time, then with what has come since.
+    private func show(_ folder: URL) async {
+        scan?.cancel()
+        scan = nil
+        isScanning = false
+        progress = nil
+        problem = nil
+        let files = data.library(of: folder)
+        // An index that cannot be read is no loss: the scan makes a new one.
+        let saved = await Task.detached(priority: .userInitiated) { (try? files.items()) ?? [] }.value
+        media = folder
+        place = .all
+        show(saved, changed: [])
+        rescan()
+    }
+
+    func rescan() {
+        guard let media, let files, !isScanning else { return }
+        isScanning = true
+        let known = found
+        scan = Task {
+            do {
+                let (new, changed) = try await Self.look(in: media, known: known, files: files) { done, count in
+                    Task { @MainActor in
+                        // A late report from a folder that is not shown any more, or after the end.
+                        if self.isScanning, self.media == media { self.progress = (done, count) }
+                    }
+                }
+                try Task.checkCancellation()
+                problem = nil
+                if new != known { show(new, changed: changed) }
+            } catch {
+                // Another folder has taken over, and with it everything below.
+                if Task.isCancelled { return }
+                problem = error.localizedDescription
+            }
+            isScanning = false
+            progress = nil
+        }
+    }
+
+    private nonisolated static func look(in media: URL, known: [MediaItem], files: LibraryFolder,
+                                         progress: @escaping @Sendable (Int, Int) -> Void) async throws -> ([MediaItem], Set<String>) {
+        let new = try await Scanner(media: media).scan(known: known) { done, count in
+            if done % 20 == 0 { progress(done, count) }
+        }
+        guard new != known else { return (new, []) }
+        let old = Dictionary(known.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+        let changed = Set(new.filter { item in old[item.path].map { $0.size != nil && ($0.size != item.size || $0.modified != item.modified) } ?? false }.map(\.path))
+        try Task.checkCancellation()
+        for path in changed { files.forgetThumbnail(of: path) }
+        try files.save(new)
+        return (new, changed)
+    }
+
+    private func show(_ new: [MediaItem], changed: Set<String>) {
+        found = new
+        self.changed = changed
+        everything = MediaLibrary.sections(of: new)
+        years = everything.map { section in
+            // A file directly below its year has the year for its event, and no folder of its own.
+            Year(year: section.year, folders: Set(section.items.map(\.event)).subtracting([section.year]).sorted(by: >))
+        }
+        let open = opened.map { items[$0].path }
+        go(to: new.contains(where: place.holds) ? place : .all)
+        // The open photo stays open, wherever it is now.
+        if let open { opened = items.firstIndex { $0.path == open } }
+    }
+
     func go(to new: Place) {
         place = new
         opened = nil
+        revision += 1
         sections = new == .all ? everything : everything.compactMap { section in
             let held = section.items.filter(new.holds)
             return held.isEmpty ? nil : YearSection(year: section.year, items: held)

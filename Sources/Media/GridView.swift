@@ -6,14 +6,15 @@ import SwiftUI
 struct GridView: NSViewRepresentable {
     let library: Library
     let media: URL
-    let sections: [YearSection]
+    let files: LibraryFolder
+    let revision: Int
     let side: CGFloat
 
-    func makeCoordinator() -> GridController { GridController(library: library, media: media) }
+    func makeCoordinator() -> GridController { GridController(library: library, media: media, files: files) }
 
     func makeNSView(context: Context) -> NSScrollView { context.coordinator.scrollView }
 
-    func updateNSView(_ view: NSScrollView, context: Context) { context.coordinator.show(sections, of: library.place, side: side) }
+    func updateNSView(_ view: NSScrollView, context: Context) { context.coordinator.show(revision, side: side) }
 }
 
 /// As many columns as fit at the smallest width, which then share what is left over.
@@ -45,14 +46,15 @@ final class GridController: NSObject, NSCollectionViewDataSource, NSCollectionVi
     private let thumbnails: Thumbnails
     private let layout = GridLayout()
     private var place = Place.all
+    private var revision = -1
     private var sections: [YearSection] = []
     private var ahead: Set<IndexPath> = []
     private var lastTop: CGFloat = 0
     private var width: CGFloat = 0
 
-    init(library: Library, media: URL) {
+    init(library: Library, media: URL, files: LibraryFolder) {
         self.library = library
-        thumbnails = Thumbnails(media: media, data: library.data)
+        thumbnails = Thumbnails(media: media, files: files)
         super.init()
         collectionView.collectionViewLayout = layout
         collectionView.register(ThumbnailCell.self, forItemWithIdentifier: ThumbnailCell.id)
@@ -68,27 +70,49 @@ final class GridController: NSObject, NSCollectionViewDataSource, NSCollectionVi
         NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
     }
 
-    func show(_ new: [YearSection], of place: Place, side: CGFloat) {
+    func show(_ revision: Int, side: CGFloat) {
         if layout.smallest != side { resize(to: side) }
         // Opening a photo comes by here too, and must leave the grid as it is.
-        guard place != self.place || sections.isEmpty, !new.isEmpty else { return }
+        guard revision != self.revision else { return }
+        self.revision = revision
         for path in ahead { thumbnails.stopPreparing(item(at: path)) }
         ahead = []
-        self.place = place
-        sections = new
+        for path in library.changed { thumbnails.forget(path) }
+        // New files in the same place must not move the photos someone is looking at.
+        let isSamePlace = library.place == place
+        let top = isSamePlace && scrollView.contentView.bounds.minY > 0 ? topPath.map(item(at:)) : nil
+        place = library.place
+        sections = library.sections
         collectionView.reloadData()
         collectionView.layoutSubtreeIfNeeded()
-        scroll(to: 0)
+        if let top, let section = sections.firstIndex(where: { $0.year == top.year }),
+           let index = sections[section].items.firstIndex(where: { $0.path == top.path }) {
+            scroll(toTop: IndexPath(item: index, section: section))
+        } else {
+            scroll(to: 0)
+        }
         scrolled()
     }
 
     /// The photo at the top stays there, whatever the number of columns becomes.
     private func resize(to side: CGFloat) {
-        let top = collectionView.indexPathsForVisibleItems().min()
+        let top = topPath
         layout.smallest = side
         layout.invalidateLayout()
         collectionView.layoutSubtreeIfNeeded()
-        if let top, let place = layout.layoutAttributesForItem(at: top) { scroll(to: top.item == 0 ? place.frame.minY - layout.headerReferenceSize.height : place.frame.minY) }
+        if let top { scroll(toTop: top) }
+    }
+
+    /// The first photo in sight. The collection view's own list of visible items also holds some above that.
+    var topPath: IndexPath? {
+        let area = scrollView.contentView.bounds
+        return layout.layoutAttributesForElements(in: area)
+            .filter { $0.representedElementCategory == .item && $0.frame.maxY > area.minY + 1 }.compactMap(\.indexPath).min()
+    }
+
+    private func scroll(toTop path: IndexPath) {
+        guard let place = layout.layoutAttributesForItem(at: path) else { return }
+        scroll(to: path.item == 0 ? place.frame.minY - layout.headerReferenceSize.height : place.frame.minY)
     }
 
     @objc private func widened() {

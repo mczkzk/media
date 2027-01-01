@@ -13,18 +13,20 @@ final class Thumbnails {
     }
 
     private let media: URL
-    private let data: DataFolder
+    private let files: LibraryFolder
     private let images = NSCache<NSString, CGImage>()
     private let queue = OperationQueue()
     private var jobs: [String: Job] = [:]
 
-    init(media: URL, data: DataFolder) {
+    init(media: URL, files: LibraryFolder) {
         self.media = media
-        self.data = data
+        self.files = files
         images.totalCostLimit = 500 << 20
         queue.maxConcurrentOperationCount = ProcessInfo.processInfo.activeProcessorCount
         queue.qualityOfService = .userInitiated
     }
+
+    func forget(_ path: String) { images.removeObject(forKey: path as NSString) }
 
     func ready(_ item: MediaItem) -> CGImage? { images.object(forKey: item.path as NSString) }
 
@@ -60,8 +62,8 @@ final class Thumbnails {
         if let job = jobs[item.path] { return job }
         let job = Job()
         jobs[item.path] = job
-        let operation = BlockOperation { [weak self, media, data] in
-            let image = Decoding.thumbnail(of: item, in: media, data: data)
+        let operation = BlockOperation { [weak self, media, files] in
+            let image = Decoding.thumbnail(of: item, in: media, files: files)
             DispatchQueue.main.async {
                 guard let self else { return }
                 if let image { self.images.setObject(image, forKey: item.path as NSString, cost: image.bytesPerRow * image.height) }
