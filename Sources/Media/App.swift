@@ -19,6 +19,8 @@ struct MediaApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("フォルダを選択…") { chooseFolder(for: library) }.keyboardShortcut("o")
                 Button("新しいファイルを確認") { library.rescan() }.keyboardShortcut("r").disabled(library.media == nil || library.isScanning)
+                Divider()
+                Button("写真の中身を調べ直す…") { learnAgain(library) }.disabled(!library.hasPhotos)
             }
             CommandGroup(after: .textEditing) {
                 Button("検索") { library.isSearching = true }.keyboardShortcut("f").disabled(!library.hasPhotos)
@@ -42,6 +44,16 @@ private func chooseFolder(for library: Library) {
     panel.directoryURL = library.media
     guard panel.runModal() == .OK, let folder = panel.url else { return }
     Task { await library.choose(folder) }
+}
+
+@MainActor
+private func learnAgain(_ library: Library) {
+    let alert = NSAlert()
+    alert.messageText = "すべての写真の中身を調べ直しますか？"
+    alert.informativeText = "写っている物と写真の中の文字を、もう一度読み取ります。\(library.photoCount) 件で\(max(1, library.photoCount / 120)) 分ほどかかります。その間も検索でき、途中で終了しても次に続きから始めます。"
+    alert.addButton(withTitle: "調べ直す")
+    alert.addButton(withTitle: "キャンセル")
+    if alert.runModal() == .alertFirstButtonReturn { Task { await library.learnAgain() } }
 }
 
 /// Laid out as Apple's Photos is: places on the left, the photos without any frame on the right.
@@ -140,5 +152,14 @@ private struct Sidebar: View {
             }
         }
         .listStyle(.sidebar)
+        .safeAreaInset(edge: .bottom) {
+            if let activity = library.activity {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text(activity).font(.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(2)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 8)
+            }
+        }
     }
 }

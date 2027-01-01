@@ -18,7 +18,7 @@ const server = http.createServer((req, res) => {
       get_thumbnail_cache_dir: () => path.join(DATA, library, 'thumbnails'),
       get_video_server_port: () => server.address().port,
       get_covers: () => read('covers.json')[base] || {},
-      scan_media: () => read(library + 'index.json'),
+      scan_media: () => read(library + 'index.json').items,
       get_tags: () => read(library + 'tags.json').tags,
     };
     const answer = answers[url.slice(8)];

@@ -1,3 +1,4 @@
+import CoreText
 import Foundation
 import ImageIO
 import Testing
@@ -155,4 +156,47 @@ private func write(_ paths: [String], in root: URL) throws {
     #expect(find("桜 ラーメン") == [])
     #expect(find("  ") == nil)
     #expect(readings["桜"] == "さくら" && readings["sky"] == nil)
+}
+
+@Test func addressesBecomeNames() {
+    #expect(PlaceNames.parts(of: "清水寺, 〒605-0862, 京都府京都市東山区, 清水1丁目317") == ["清水寺", "京都府京都市東山区", "清水"])
+    #expect(PlaceNames.parts(of: "Kiyomizu-dera Temple, 317, Kiyomizu 1-Chōme, Higashiyama, Kyoto, Kyoto, Japan 605-0862")
+        == ["Kiyomizu-dera Temple", "Kiyomizu", "Higashiyama", "Kyoto", "Kyoto", "Japan"])
+    #expect(PlaceNames.parts(of: "Eiffel Tower, 5 Avenue Anatole France, 75007 Paris, France") == ["Eiffel Tower", "Avenue Anatole France", "Paris", "France"])
+    #expect(Scanner.place("+35.6595-139.7005+012.345/")! == (35.6595, -139.7005))
+}
+
+@Test func labelsHaveJapaneseNames() {
+    #expect(LabelNames.japanese("sky") == "空")
+    #expect(LabelNames.japanese("sea") == "海")
+    #expect(LabelNames.japanese("nothing_known") == nil)
+}
+
+@Test func learnsWhatIsInAPhoto() async throws {
+    let root = try temporaryFolder(), files = LibraryFolder(url: try temporaryFolder())
+    let folder = root.appending(path: "2024/a")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let context = CGContext(data: nil, width: 1200, height: 400, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    context.setFillColor(CGColor(gray: 1, alpha: 1))
+    context.fill([CGRect(x: 0, y: 0, width: 1200, height: 400)])
+    context.textPosition = CGPoint(x: 100, y: 150)
+    CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: "GRAND HOTEL", attributes: [.font: CTFontCreateWithName("Helvetica" as CFString, 120, nil)])), context)
+    let file = CGImageDestinationCreateWithURL(folder.appending(path: "1.jpg") as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
+    CGImageDestinationAddImage(file, context.makeImage()!, nil)
+    CGImageDestinationFinalize(file)
+    try Data("broken".utf8).write(to: folder.appending(path: "2.jpg"))
+
+    let items = [item("2024/a/1.jpg"), item("2024/a/2.jpg")], knowledge = Knowledge(files: files)
+    #expect(await knowledge.unknown(in: items).count == 2)
+    try await knowledge.look(at: items, in: root)
+    #expect(await knowledge.words(for: items)["2024/a/1.jpg"]?.contains("GRAND HOTEL") == true)
+    try await knowledge.save()
+    // The broken one is not tried again at every start.
+    #expect(await Knowledge(files: files).unknown(in: items).isEmpty)
+    try await knowledge.lookAgain(at: items)
+    #expect(await Knowledge(files: files).unknown(in: items).count == 2)
+    #expect(await knowledge.words(for: items)["2024/a/1.jpg"]?.isEmpty == false)
+    // A disk that is gone teaches nothing.
+    await #expect(throws: ScanError.self) { try await knowledge.look(at: items, in: root.appending(path: "gone")) }
 }

@@ -54,6 +54,17 @@ enum FolderCheck {
         expect(color(cell("2024/trip/399.jpg")) == "green", "makes a new thumbnail for a changed photo")
         expect(library.place == .folder(year: "2024", name: "trip"), "stays in the folder")
 
+        library.go(to: .all)
+        make(one, "2026/stay/1.jpg", CGColor(gray: 1, alpha: 1), minute: 1, text: "GRAND HOTEL")
+        await settle(library)
+        library.search(for: "grand hotel")
+        for _ in 0..<150 where library.items.isEmpty { try? await Task.sleep(for: .milliseconds(200)) }
+        expect(library.items.map(\.path) == ["2026/stay/1.jpg"], "finds a new photo by the text in it")
+        library.search(for: "")
+        try? FileManager.default.removeItem(at: one.appending(path: "2026"))
+        await settle(library)
+        library.go(to: .folder(year: "2024", name: "trip"))
+
         let away = root.appending(path: "away")
         try? FileManager.default.moveItem(at: one, to: away)
         await settle(library)
@@ -85,13 +96,17 @@ enum FolderCheck {
         try? await Task.sleep(for: .milliseconds(700))
     }
 
-    private static func make(_ root: URL, _ path: String, _ color: CGColor, minute: Int) {
+    private static func make(_ root: URL, _ path: String, _ color: CGColor, minute: Int, text: String? = nil) {
         let url = root.appending(path: path)
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let context = CGContext(data: nil, width: 300, height: 200, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        let context = CGContext(data: nil, width: 900, height: 600, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                 bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
         context.setFillColor(color)
-        context.fill([CGRect(x: 0, y: 0, width: 300, height: 200)])
+        context.fill([CGRect(x: 0, y: 0, width: 900, height: 600)])
+        if let text {
+            context.textPosition = CGPoint(x: 60, y: 260)
+            CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 100)])), context)
+        }
         let time = String(format: "%@:05:01 %02d:%02d:00", String(path.prefix(4)), 8 + minute / 60, minute % 60)
         let file = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
         CGImageDestinationAddImage(file, context.makeImage()!, [kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: time]] as CFDictionary)

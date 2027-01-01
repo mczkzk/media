@@ -59,32 +59,38 @@ public struct LibraryFolder: Sendable {
     public let url: URL
 
     var index: URL { url.appending(path: "index.json") }
-    private var tagFile: URL { url.appending(path: "tags.json") }
+    var tags: URL { url.appending(path: "tags.json") }
+    var places: URL { url.appending(path: "places.json") }
     private var readings: URL { url.appending(path: "readings.json") }
     var thumbnails: URL { url.appending(path: "thumbnails") }
 
+    private struct Index: Codable {
+        /// Goes up when the scanner learns to read more, so that every file is opened once more.
+        static let current = 2
+        var version = current
+        let items: [MediaItem]
+    }
+
     public func items() throws -> [MediaItem] {
         guard FileManager.default.fileExists(atPath: index.path) else { return [] }
-        return try JSONDecoder().decode([MediaItem].self, from: Data(contentsOf: index))
+        let data = try Data(contentsOf: index)
+        if let index = try? JSONDecoder().decode(Index.self, from: data), index.version == Index.current { return index.items }
+        // From Media Viewer or an earlier version. Without the size the scanner takes each file for unread.
+        return try JSONDecoder().decode([MediaItem].self, from: data).map {
+            MediaItem(path: $0.path, year: $0.year, event: $0.event, filename: $0.filename, type: $0.type, mtime: $0.mtime)
+        }
     }
 
     public func save(_ items: [MediaItem]) throws {
         try FileManager.default.createDirectory(at: thumbnails, withIntermediateDirectories: true)
-        try JSONEncoder().encode(items).write(to: index, options: .atomic)
-    }
-
-    /// What is known about each photo's content, by its path.
-    public func tags() throws -> [String: [String]] {
-        struct Tags: Decodable { let tags: [String: [String]] }
-        guard FileManager.default.fileExists(atPath: tagFile.path) else { return [:] }
-        return try JSONDecoder().decode(Tags.self, from: Data(contentsOf: tagFile)).tags
+        try JSONEncoder().encode(Index(items: items)).write(to: index, options: .atomic)
     }
 
     /// Working out how kanji are read takes a second, so it is kept from one start to the next.
-    public func searchIndex(of items: [MediaItem]) -> SearchIndex {
+    public func searchIndex(of items: [MediaItem], tags: [String: [String]]) -> SearchIndex {
         let known = (try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: readings))) ?? [:]
         var new = known
-        let index = SearchIndex(items: items, tags: (try? tags()) ?? [:], readings: &new)
+        let index = SearchIndex(items: items, tags: tags, readings: &new)
         // If it cannot be saved it is only worked out again.
         if new != known { try? JSONEncoder().encode(new).write(to: readings, options: .atomic) }
         return index

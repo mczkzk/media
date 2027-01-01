@@ -15,8 +15,10 @@ public struct MediaItem: Codable, Equatable, Sendable {
     /// Size and date of the file when it was read, to notice a change. Not in an index made by Media Viewer.
     public let size: Int?
     public let modified: Double?
+    /// Where it was taken.
+    public let latitude, longitude: Double?
 
-    public init(path: String, year: String, event: String, filename: String, type: Kind, mtime: Double, size: Int? = nil, modified: Double? = nil) {
+    public init(path: String, year: String, event: String, filename: String, type: Kind, mtime: Double, size: Int? = nil, modified: Double? = nil, latitude: Double? = nil, longitude: Double? = nil) {
         self.path = path
         self.year = year
         self.event = event
@@ -25,6 +27,8 @@ public struct MediaItem: Codable, Equatable, Sendable {
         self.mtime = mtime
         self.size = size
         self.modified = modified
+        self.latitude = latitude
+        self.longitude = longitude
     }
 }
 

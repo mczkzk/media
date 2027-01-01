@@ -28,39 +28,45 @@ public struct Scanner: Sendable {
         let modified, created: Double
     }
 
+    private struct Facts: Sendable {
+        var time: Double
+        var latitude, longitude: Double?
+    }
+
     /// Opens only files that are new or changed since `known` was made; `progress` is told how many of those are done.
     /// If any folder cannot be read it throws, as its photos would otherwise seem to be gone.
     public func scan(known: [MediaItem], progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> [MediaItem] {
         let files = try list()
         let old = Dictionary(known.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
-        var times: [String: Double] = [:], unread: [File] = []
+        var read: [String: Facts] = [:], unread: [File] = []
         for file in files {
             // The index of Media Viewer has no sizes, so after it everything is read once. That also puts right the dates it missed.
             if let item = old[file.path], item.size == file.size, item.modified == file.modified {
-                times[file.path] = item.mtime
+                read[file.path] = Facts(time: item.mtime, latitude: item.latitude, longitude: item.longitude)
             } else {
                 unread.append(file)
             }
         }
-        try await withThrowingTaskGroup(of: (String, Double).self) { group in
+        try await withThrowingTaskGroup(of: (String, Facts).self) { group in
             var waiting = unread.makeIterator(), done = 0
             func startNext() {
                 guard let file = waiting.next() else { return }
-                group.addTask { (file.path, await taken(file)) }
+                group.addTask { (file.path, await facts(of: file)) }
             }
             for _ in 0..<8 { startNext() }
-            while let (path, time) = try await group.next() {
+            while let (path, facts) = try await group.next() {
                 try Task.checkCancellation()
-                times[path] = time
+                read[path] = facts
                 done += 1
                 progress(done, unread.count)
                 startNext()
             }
         }
         return files.map { file in
-            let parts = file.path.split(separator: "/").map(String.init)
+            let parts = file.path.split(separator: "/").map(String.init), facts = read[file.path]
             return MediaItem(path: file.path, year: parts[0], event: parts.count > 2 ? parts[1] : parts[0], filename: parts[parts.count - 1],
-                             type: file.type, mtime: times[file.path] ?? file.created, size: file.size, modified: file.modified)
+                             type: file.type, mtime: facts?.time ?? file.created, size: file.size, modified: file.modified,
+                             latitude: facts?.latitude, longitude: facts?.longitude)
         }
     }
 
@@ -109,17 +115,37 @@ public struct Scanner: Sendable {
         }
     }
 
-    private func taken(_ file: File) async -> Double {
+    private func facts(of file: File) async -> Facts {
         let url = media.appending(path: file.path)
-        let text = file.type == .image ? Self.photoTime(url) : await Self.videoTime(url)
-        return text.flatMap(Self.milliseconds) ?? file.created
+        let (time, place) = file.type == .image ? Self.photoFacts(url) : await Self.videoFacts(url)
+        // Cameras without a fix yet write 0, 0, which is in the sea.
+        let isPlace = place.map { $0 != (0, 0) && abs($0.0) <= 90 && abs($0.1) <= 180 } ?? false
+        return Facts(time: time.flatMap(Self.milliseconds) ?? file.created, latitude: isPlace ? place?.0 : nil, longitude: isPlace ? place?.1 : nil)
     }
 
-    private static func photoTime(_ url: URL) -> String? {
+    private static func photoFacts(_ url: URL) -> (time: String?, place: (Double, Double)?) {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return nil }
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return (nil, nil) }
         let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any], tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
-        return (exif?[kCGImagePropertyExifDateTimeOriginal] ?? tiff?[kCGImagePropertyTIFFDateTime]) as? String ?? rawTime(url)
+        let time = (exif?[kCGImagePropertyExifDateTimeOriginal] ?? tiff?[kCGImagePropertyTIFFDateTime]) as? String ?? rawTime(url)
+        guard let gps = properties[kCGImagePropertyGPSDictionary] as? [CFString: Any],
+              let latitude = gps[kCGImagePropertyGPSLatitude] as? Double, let longitude = gps[kCGImagePropertyGPSLongitude] as? Double else { return (time, nil) }
+        let isSouth = gps[kCGImagePropertyGPSLatitudeRef] as? String == "S", isWest = gps[kCGImagePropertyGPSLongitudeRef] as? String == "W"
+        return (time, (isSouth ? -latitude : latitude, isWest ? -longitude : longitude))
+    }
+
+    private static func videoFacts(_ url: URL) async -> (time: String?, place: (Double, Double)?) {
+        guard let metadata = try? await AVURLAsset(url: url).load(.metadata) else { return (nil, nil) }
+        func text(_ name: AVMetadataIdentifier) async -> String? {
+            try? await AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: name).first?.load(.stringValue)
+        }
+        return (await text(.quickTimeMetadataCreationDate), await text(.quickTimeMetadataLocationISO6709).flatMap(place))
+    }
+
+    /// Reads "+35.6595+139.7005+012.345/".
+    static func place(_ text: String) -> (Double, Double)? {
+        guard let match = text.firstMatch(of: #/^([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)/#), let latitude = Double(match.1), let longitude = Double(match.2) else { return nil }
+        return (latitude, longitude)
     }
 
     /// Some apps, such as Microsoft Pix, write the date with milliseconds, and macOS then leaves it out. It is still there as text at the start of the file.

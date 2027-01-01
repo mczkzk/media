@@ -43,10 +43,16 @@ public enum Decoding {
         return square
     }
 
-    private static func frame(of video: URL) -> CGImage? {
+    /// Large enough to read small writing in it. Of a video, the frame that is also its thumbnail.
+    static func picture(of item: MediaItem, in media: URL) -> CGImage? {
+        let original = media.appending(path: item.path)
+        return item.type == .image ? photo(at: original, longestSide: 4000)?.image : frame(of: original, longestSide: 2000)
+    }
+
+    private static func frame(of video: URL, longestSide: CGFloat = 800) -> CGImage? {
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: video))
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 800, height: 800)
+        generator.maximumSize = CGSize(width: longestSide, height: longestSide)
         let done = DispatchSemaphore(value: 0)
         nonisolated(unsafe) var frame: CGImage?
         generator.generateCGImageAsynchronously(for: CMTime(seconds: 1, preferredTimescale: 600)) { image, _, _ in

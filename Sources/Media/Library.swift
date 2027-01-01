@@ -75,6 +75,8 @@ final class Library {
     /// New files that have been read, of how many. Nil when there is nothing to wait for.
     private(set) var progress: (done: Int, of: Int)?
     private(set) var isScanning = false
+    /// What is being learned about the photos in the background.
+    private(set) var activity: String?
     var opened: Int?
     /// Whether the search field has the keys.
     var isSearching = false
@@ -87,12 +89,15 @@ final class Library {
     private var everything: [YearSection] = []
     @ObservationIgnored private var index: SearchIndex?
     @ObservationIgnored private var indexing: Task<Void, Never>?
+    @ObservationIgnored private var knowledge: Knowledge?
+    @ObservationIgnored private var learning: Task<Void, Never>?
     @ObservationIgnored private var scan: Task<Void, Never>?
     /// DATA is for checks, which must not touch the real one.
     @ObservationIgnored private let data = ProcessInfo.processInfo.environment["DATA"].map { DataFolder(url: URL(filePath: $0)) }
         ?? DataFolder(bundleID: Bundle.main.bundleIdentifier ?? "io.github.mczkzk.media.dev")
 
     var hasPhotos: Bool { !everything.isEmpty }
+    var photoCount: Int { found.count }
 
     /// What the app has made for the folder that is shown.
     var files: LibraryFolder? { media.map(data.library) }
@@ -125,12 +130,16 @@ final class Library {
     private func show(_ folder: URL) async {
         scan?.cancel()
         scan = nil
+        learning?.cancel()
+        learning = nil
+        activity = nil
         isScanning = false
         progress = nil
         problem = nil
         let files = data.library(of: folder)
         // An index that cannot be read is no loss: the scan makes a new one.
-        let saved = await Task.detached(priority: .userInitiated) { (try? files.items()) ?? [] }.value
+        let (saved, knowledge) = await Task.detached(priority: .userInitiated) { ((try? files.items()) ?? [], Knowledge(files: files)) }.value
+        self.knowledge = knowledge
         media = folder
         place = .all
         query = ""
@@ -153,7 +162,11 @@ final class Library {
                 }
                 try Task.checkCancellation()
                 problem = nil
-                if new != known { show(new, changed: changed) }
+                if new != known {
+                    try? await knowledge?.forget(changed)
+                    show(new, changed: changed)
+                }
+                learn()
             } catch {
                 // Another folder has taken over, and with it everything below.
                 if Task.isCancelled { return }
@@ -193,15 +206,62 @@ final class Library {
 
     /// The old index serves until the new one is ready. Files it does not know are not found until then.
     private func makeIndex() {
-        guard let files else { return }
+        guard let files, let knowledge else { return }
         let items = found
         indexing?.cancel()
         indexing = Task {
-            let new = await Task.detached(priority: .userInitiated) { files.searchIndex(of: items) }.value
+            let new = await Task.detached(priority: .userInitiated) { files.searchIndex(of: items, tags: await knowledge.words(for: items)) }.value
             guard !Task.isCancelled else { return }
             index = new
             if !query.isEmpty { refresh() }
         }
+    }
+
+    /// Looks at the photos nothing is known about yet, then asks for the names of new places.
+    /// If the disk or the connection goes away it stops, and goes on after the next scan.
+    private func learn() {
+        guard let media, let knowledge, learning == nil else { return }
+        learning = Task {
+            do {
+                // Asked anew each time, as more files may have come meanwhile.
+                try await learn("写真の中身を調べています", from: { await knowledge.unknown(in: $0) }, inStepsOf: 4) { try await knowledge.look(at: $0, in: media) }
+                try await learn("撮影地を調べています", from: { await knowledge.unnamed(in: $0) }, inStepsOf: 1) { try await knowledge.name(placeOf: $0[0]) }
+            } catch {
+                if !Task.isCancelled { NSLog("Learning stopped: \(error)") }
+            }
+            try? await knowledge.save()
+            guard !Task.isCancelled else { return }
+            activity = nil
+            learning = nil
+        }
+    }
+
+    private func learn(_ name: String, from left: ([MediaItem]) async -> [MediaItem], inStepsOf step: Int, _ work: ([MediaItem]) async throws -> Void) async throws {
+        var done = 0, saved = 0
+        func keep() async throws {
+            guard done > saved, let knowledge else { return }
+            saved = done
+            try await knowledge.save()
+            try Task.checkCancellation()
+            makeIndex()
+        }
+        while true {
+            // The newest first, as those are looked for first.
+            let items = await left(everything.flatMap(\.items))
+            try Task.checkCancellation()
+            guard !items.isEmpty else { return try await keep() }
+            activity = "\(name) \(done) / \(done + items.count)"
+            let now = Array(items.prefix(step))
+            try await work(now)
+            try Task.checkCancellation()
+            done += now.count
+            if done - saved >= 40 { try await keep() }
+        }
+    }
+
+    func learnAgain() async {
+        try? await knowledge?.lookAgain(at: found)
+        learn()
     }
 
     func search(for new: String) {

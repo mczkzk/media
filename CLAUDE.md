@@ -32,8 +32,11 @@ Never build while `compare/run.sh` runs: it would swap the app being measured.
 - **Reading ahead**: two photos in the direction of travel and one behind (`ViewerBox.show`). In the grid, one to four screens depending on speed (`GridController.scrolled`)
 - **Search** (`SearchIndex`, `Japanese`): kanji are read with `CFStringTokenizer`, which Media Viewer could not do. The readings take about 1.5 s to work out and are kept in `readings.json`; building the index from them takes 0.1 to 0.2 s, in the background. Readings match only from the start of a word, as きょうと is also inside とうきょうと (東京都)
 - **Data taken over**: tags (`cache/tags.json`), covers (`covers.json`), chosen folder (`settings.json`). Copied once at the first start, along with the index and thumbnails
-- **Data layout**: `settings.json` and `covers.json` at the top, and `libraries/<MD5 of the media folder's path>/` with `index.json`, `tags.json`, `readings.json` and `thumbnails/`. Apart for each media folder, because two folders can hold different photos under the same relative path
+- **Data layout**: `settings.json` and `covers.json` at the top, and `libraries/<MD5 of the media folder's path>/` with `index.json`, `tags.json`, `places.json`, `readings.json` and `thumbnails/`. Apart for each media folder, because two folders can hold different photos under the same relative path
 - **New files**: looked for at the start, on coming to the front, when a disk is mounted and with Cmd+R. Only new and changed files are opened (by size and date). Listing all 7,576 takes 0.07 s, reading them all 3 to 4 s
+- **Tags** (`Knowledge`, `Recognizer`): `tags.json` keeps Media Viewer's format. New and changed photos are looked at after each scan, newest first, about 0.5 s each. Results are saved every 40, so quitting loses little. "写真の中身を調べ直す…" goes through all of them, about an hour, and the old tags serve meanwhile
+- **Place names** (`PlaceNames`, `places.json`): asked of Apple in Japanese and English, so Media Viewer's `geo_dict.rs` is not needed. One question for all photos within about 100 m. Apple allows about 50 questions a minute, so the 1,008 places of the library take about 40 minutes, once. Media Viewer dropped a place for good when it was told to wait, and never read the place of a video
+- **Index version**: raise `Index.current` in `DataFolder.swift` when the scanner learns to read more from a file. Everything is then read once more, in 3 to 4 s
 - **A folder that cannot be read stops the whole scan**, and the old index stays. Otherwise a disconnected disk or a refused permission would look like deleted photos
 - **Icon**: make 5 proposals with `/mczkzk:icon` and compare them with the present one at real size. Keep the present one if none is better. Keep its colors, which go with Photos. Its faults: 14 small tiles look cluttered in the Dock, and there seems to be a Y inside the M. First candidate: a bold M with fewer tiles
 
@@ -49,7 +52,7 @@ Settled while making the prototype. The owner may still change them:
 
 1. Done: prototype of the grid and the open photo
 2. Done: compared with Media Viewer, and better (below). Had it not been, the work was to stop and the owner to be asked
-3. The rest of `SPEC.md`. Done: choosing the folder, scanning, search. **Next**: recognizing tags for new files, then covers, information panel, folder view with subfolders, sort order, menus
+3. The rest of `SPEC.md`. Done: choosing the folder, scanning, search, tags. **Next**: covers, information panel, folder view with subfolders, sort order, menus
 4. Replace Media Viewer when everything is there. Until then never delete `/Applications/Media Viewer.app`
 
 Still open: whether to make the repository public.
@@ -119,7 +122,6 @@ Earlier numbers for Media Viewer and ImageIO:
 
 - Specification: `~/github/media-viewer/docs/SPEC.md`. Notes on its workings: `~/github/media-viewer/CLAUDE.md`
 - Earlier decisions: `~/github/media-viewer/.claude/tasks/*/plan.md` (all-years folder view, covers, zoom)
-- Swift to reuse: `~/github/media-viewer/src-tauri/helpers/` (`vision-tagger.swift`, `reverse-geocoder.swift`)
-- To be carried over: `src-tauri/src/label_dict.rs`, `geo_dict.rs`, `scanner.rs`, `public/js/kana-converter.js`
+- Already carried over: the helpers, `label_dict.rs` (now `LabelNames.swift`), `scanner.rs`, `kana-converter.js`
 - The owner's other Swift app, as a model for structure and building: `~/github/page-reader`
 - Media Viewer's data: `~/Library/Application Support/com.mediaviewer.app/`
