@@ -44,7 +44,7 @@ Never build while `compare/run.sh` runs: it would swap the app being measured.
 - **Clearing the cache** deletes only the thumbnails and reads all files again. Tags, place names and covers stay, as they take long or were chosen by hand. It refuses when the disk is not there
 - **Index version**: raise `Index.current` in `DataFolder.swift` when the scanner learns to read more from a file. Everything is then read once more, in 3 to 4 s
 - **A folder that cannot be read stops the whole scan**, and the old index stays. Otherwise a disconnected disk or a refused permission would look like deleted photos
-- **Icon**: two see-through mountains and the sun on white (owner's choice, 2027-01-01, `Resources/icon.svg`). A bold M in many colors looked like Gmail's. A sun in the middle or right above a peak looks like a person's head, so it stands to the right. Media Dev has no icon, to be told apart
+- **Icon**: two mountains and the sun (owner's choice, 2027-01-01, `Resources/icon.svg`). The ground, gray with a pale yellow corner at the top right, is the same in all of the owner's apps, so keep it (the `icon` skill makes it). The large mountain is green, as red stood too close to Page Reader and Shadow Asset. Media Dev has no icon, to be told apart
 
 Settled while making the prototype. The owner may still change them:
 
