@@ -111,11 +111,11 @@ private struct Cover: View {
             .overlay { if let image = image ?? thumbnails.ready(item) { Image(decorative: image, scale: 1).resizable().scaledToFill() } }
             .clipped()
             .task(id: Wish(item: item, width: pixels)) {
-                if let fine = thumbnails.readyFine(item, width: pixels) { return image = fine }
+                if let fine = thumbnails.readyFine(item, shorter: pixels) { return image = fine }
                 let thumbnail = await thumbnails.image(of: item)
                 guard !Task.isCancelled else { return }
                 image = thumbnail
-                if let fine = await thumbnails.fine(item, width: pixels) { image = fine }
+                if let fine = await thumbnails.fine(item, shorter: pixels) { image = fine }
             }
     }
 }

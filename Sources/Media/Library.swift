@@ -104,7 +104,7 @@ final class Library {
     /// Whether the search field has the keys.
     var isSearching = false
 
-    /// Smallest width of a photo in the grid.
+    /// About how high a row of photos is.
     private(set) var side: CGFloat = 150
     private static let sides: [CGFloat] = [70, 100, 150, 200, 280]
     /// Smallest width of a folder card. It goes with the size of the photos, but stays wide enough to read the name.
@@ -336,6 +336,7 @@ final class Library {
         guard let media, let knowledge, learning == nil else { return }
         learning = Task {
             do {
+                try await makeThumbnails()
                 // Asked anew each time, as more files may have come meanwhile.
                 try await learn("写真の中身を調べています", from: { await knowledge.unknown(in: $0) }, inStepsOf: 4) { try await knowledge.look(at: $0, in: media) }
                 try await learn("撮影地を調べています", from: { await knowledge.unnamed(in: $0) }, inStepsOf: 1) { try await knowledge.name(placeOf: $0[0]) }
@@ -346,6 +347,25 @@ final class Library {
             guard !Task.isCancelled else { return }
             activity = nil
             learning = nil
+        }
+    }
+
+    /// All that are missing, so that no place stays gray when it is scrolled to for the first time.
+    private func makeThumbnails() async throws {
+        guard let media, let files else { return }
+        let all = everything.flatMap(\.items), missing = await Task.detached { files.withoutThumbnail(all) }.value
+        for start in stride(from: 0, to: missing.count, by: 16) {
+            try Task.checkCancellation()
+            guard FileManager.default.fileExists(atPath: media.path) else { throw ScanError.missing(media.path) }
+            activity = "サムネイルを作っています \(start) / \(missing.count)"
+            let now = missing[start..<min(start + 16, missing.count)]
+            // Away from Swift's own threads, as reading a video makes its thread wait.
+            await withCheckedContinuation { waiting in
+                DispatchQueue.global(qos: .utility).async {
+                    DispatchQueue.concurrentPerform(iterations: now.count) { _ = Decoding.thumbnail(of: now[now.startIndex + $0], in: media, files: files) }
+                    waiting.resume()
+                }
+            }
         }
     }
 

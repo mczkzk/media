@@ -23,24 +23,74 @@ struct GridView: NSViewRepresentable {
     static func dismantleNSView(_ view: NSScrollView, coordinator: GridController) { coordinator.close() }
 }
 
-/// As many columns as fit at the smallest width, which then share what is left over.
-final class GridLayout: NSCollectionViewFlowLayout {
-    var smallest: CGFloat = 150
+/// The photos of each year in rows, whole and without space between them.
+final class GridLayout: NSCollectionViewLayout {
+    static let headerHeight: CGFloat = 44
+    private static let gap: CGFloat = 2, below: CGFloat = 12
+    /// About how high a row is.
+    var height: CGFloat = 150
+    /// The shapes of the photos in each year.
+    var ratios: [[Double]] = []
+    private var years: [(y: CGFloat, rows: [Row])] = []
+    private var size = NSSize.zero
+
+    override var collectionViewContentSize: NSSize { size }
 
     override func prepare() {
-        if let width = collectionView?.enclosingScrollView?.contentView.bounds.width {
-            let gap: CGFloat = 2
-            let room = max(smallest, width)
-            let columns = floor((room + gap) / (smallest + gap))
-            // Rounded down, or the last column could be pushed to the next row.
-            let side = floor((room - gap * (columns - 1)) / columns)
-            itemSize = NSSize(width: side, height: side)
-            minimumInteritemSpacing = gap
-            minimumLineSpacing = gap
-            sectionInset = NSEdgeInsets(top: 0, left: 0, bottom: 12, right: 0)
-            headerReferenceSize = NSSize(width: width, height: 44)
-        }
         super.prepare()
+        let width = max(height, collectionView?.enclosingScrollView?.contentView.bounds.width ?? 0)
+        var y: CGFloat = 0
+        years = ratios.map { ratios in
+            let rows = Row.fill(ratios, width: width, height: height, gap: Self.gap), top = y
+            y += Self.headerHeight + (rows.last.map { $0.y + $0.height } ?? 0) + Self.below
+            return (top, rows)
+        }
+        size = NSSize(width: width, height: y)
+    }
+
+    override func layoutAttributesForElements(in area: NSRect) -> [NSCollectionViewLayoutAttributes] {
+        var found: [NSCollectionViewLayoutAttributes] = []
+        for (section, year) in years.enumerated() {
+            let end = section + 1 < years.count ? years[section + 1].y : size.height
+            guard end > area.minY, year.y < area.maxY else { continue }
+            if year.y + Self.headerHeight > area.minY { found.append(header(section)) }
+            let top = area.minY - year.y - Self.headerHeight, bottom = area.maxY - year.y - Self.headerHeight
+            // Asked at every step of scrolling, so the first row is searched for by halves.
+            var low = 0, high = year.rows.count
+            while low < high {
+                let middle = (low + high) / 2
+                if year.rows[middle].y + year.rows[middle].height <= top { low = middle + 1 } else { high = middle }
+            }
+            for row in year.rows[low...].prefix(while: { $0.y < bottom }) { found += row.items.map { attributes($0, in: section, row) } }
+        }
+        return found
+    }
+
+    override func layoutAttributesForItem(at path: IndexPath) -> NSCollectionViewLayoutAttributes? {
+        guard years.indices.contains(path.section) else { return nil }
+        let rows = years[path.section].rows
+        var low = 0, high = rows.count
+        while low < high {
+            let middle = (low + high) / 2
+            if rows[middle].items.upperBound <= path.item { low = middle + 1 } else { high = middle }
+        }
+        return rows.indices.contains(low) ? attributes(path.item, in: path.section, rows[low]) : nil
+    }
+
+    override func layoutAttributesForSupplementaryView(ofKind kind: NSCollectionView.SupplementaryElementKind, at path: IndexPath) -> NSCollectionViewLayoutAttributes? {
+        years.indices.contains(path.section) ? header(path.section) : nil
+    }
+
+    private func attributes(_ item: Int, in section: Int, _ row: Row) -> NSCollectionViewLayoutAttributes {
+        let attributes = NSCollectionViewLayoutAttributes(forItemWith: IndexPath(item: item, section: section))
+        attributes.frame = row.frame(of: item).offsetBy(dx: 0, dy: years[section].y + Self.headerHeight)
+        return attributes
+    }
+
+    private func header(_ section: Int) -> NSCollectionViewLayoutAttributes {
+        let attributes = NSCollectionViewLayoutAttributes(forSupplementaryViewOfKind: NSCollectionView.elementKindSectionHeader, with: IndexPath(item: 0, section: section))
+        attributes.frame = NSRect(x: 0, y: years[section].y, width: size.width, height: Self.headerHeight)
+        return attributes
     }
 }
 
@@ -78,7 +128,7 @@ final class GridController: NSObject, NSCollectionViewDataSource, NSCollectionVi
         scrollView.hasVerticalScroller = true
         scrollView.contentView.postsBoundsChangedNotifications = true
         scrollView.postsFrameChangedNotifications = true
-        // The flow layout keeps its old item size when only the width changes.
+        // The layout is not asked again by itself when only the width changes.
         NotificationCenter.default.addObserver(self, selector: #selector(widened), name: NSView.frameDidChangeNotification, object: scrollView)
         NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -129,7 +179,7 @@ final class GridController: NSObject, NSCollectionViewDataSource, NSCollectionVi
     }
 
     func show(_ revision: Int, side: CGFloat) {
-        if layout.smallest != side { resize(to: side) }
+        if layout.height != side { resize(to: side) }
         // Opening a photo comes by here too, and must leave the grid as it is.
         guard revision != self.revision else { return }
         self.revision = revision
@@ -142,6 +192,9 @@ final class GridController: NSObject, NSCollectionViewDataSource, NSCollectionVi
         query = library.query
         oldestFirst = library.oldestFirst
         sections = library.sections
+        // Square until the file has been read.
+        layout.ratios = sections.map { $0.items.map { $0.ratio ?? 1 } }
+        layout.invalidateLayout()
         collectionView.reloadData()
         collectionView.layoutSubtreeIfNeeded()
         if let top, let section = sections.firstIndex(where: { $0.year == top.year }),
@@ -153,10 +206,10 @@ final class GridController: NSObject, NSCollectionViewDataSource, NSCollectionVi
         scrolled()
     }
 
-    /// The photo at the top stays there, whatever the number of columns becomes.
+    /// The photo at the top stays there, however the rows are filled then.
     private func resize(to side: CGFloat) {
         let top = topPath
-        layout.smallest = side
+        layout.height = side
         layout.invalidateLayout()
         collectionView.layoutSubtreeIfNeeded()
         if let top { scroll(toTop: top) }
@@ -171,13 +224,13 @@ final class GridController: NSObject, NSCollectionViewDataSource, NSCollectionVi
 
     private func scroll(toTop path: IndexPath) {
         guard let place = layout.layoutAttributesForItem(at: path) else { return }
-        scroll(to: path.item == 0 ? place.frame.minY - layout.headerReferenceSize.height : place.frame.minY)
+        scroll(to: path.item == 0 ? place.frame.minY - GridLayout.headerHeight : place.frame.minY)
     }
 
     @objc private func widened() {
         guard scrollView.contentView.bounds.width != width else { return }
         width = scrollView.contentView.bounds.width
-        resize(to: layout.smallest)
+        resize(to: layout.height)
     }
 
     private func scroll(to y: CGFloat) {

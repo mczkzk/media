@@ -42,25 +42,25 @@ final class Thumbnails {
 
     func ready(_ item: MediaItem) -> CGImage? { images.object(forKey: item.path as NSString) }
 
-    /// The side to read for a place this wide in pixels, or nil where the thumbnail is enough. Only two, so that few are read twice.
-    private func fineSide(for width: CGFloat) -> Int? { width <= CGFloat(Decoding.thumbnailSide) ? nil : width <= 600 ? 600 : 900 }
+    /// The side to read for a place whose shorter side has this many pixels, or nil where the thumbnail is enough. Only two, so that few are read twice.
+    private func fineSide(for shorter: CGFloat) -> Int? { shorter <= CGFloat(Decoding.thumbnailSide) ? nil : shorter <= 600 ? 600 : 900 }
 
     /// With the date of the file, as a changed photo needs a new one.
     private func fineKey(_ item: MediaItem, _ side: Int) -> NSString { "\(side) \(item.modified ?? 0) \(item.path)" as NSString }
 
-    func readyFine(_ item: MediaItem, width: CGFloat) -> CGImage? { fineSide(for: width).flatMap { fine.object(forKey: fineKey(item, $0)) } }
+    func readyFine(_ item: MediaItem, shorter: CGFloat) -> CGImage? { fineSide(for: shorter).flatMap { fine.object(forKey: fineKey(item, $0)) } }
 
     /// Read from the photo itself when its thumbnail would look blurred. Takes longer, so it waits until the photo stays in sight.
-    func fine(_ item: MediaItem, width: CGFloat) async -> CGImage? {
-        guard let side = fineSide(for: width) else { return nil }
-        if let image = readyFine(item, width: width) { return image }
+    func fine(_ item: MediaItem, shorter: CGFloat) async -> CGImage? {
+        guard let side = fineSide(for: shorter) else { return nil }
+        if let image = readyFine(item, shorter: shorter) { return image }
         try? await Task.sleep(for: .milliseconds(150))
         guard !Task.isCancelled else { return nil }
         let isUnwanted = OSAllocatedUnfairLock(initialState: false)
         let image = await withTaskCancellationHandler {
             await withCheckedContinuation { waiting in
                 fineQueue.addOperation { [media] in
-                    waiting.resume(returning: isUnwanted.withLock { $0 } ? nil : Decoding.square(of: item, in: media, side: side))
+                    waiting.resume(returning: isUnwanted.withLock { $0 } ? nil : Decoding.preview(of: item, in: media, side: side))
                 }
             }
         } onCancel: {

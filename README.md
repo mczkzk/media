@@ -10,7 +10,7 @@ A native macOS viewer for local photo and video libraries, laid out like Apple's
 
 ## What works so far
 
-- **Library** - Every photo and video in one grid, newest first, under its year
+- **Library** - Every photo and video under its year, newest first. Shown whole, in rows that fill the width
 - **Sidebar** - All, videos only, a year, or one event folder
 - **Your folder** - Chosen with Cmd+O. New, changed and deleted files are noticed at the start, whenever you come back to the app, when a disk is connected, and with Cmd+R
 - **Search** - Cmd+F. By what is in the photo, the place, text in the picture, and folder or file name. 桜, さくら, サクラ and "sakura" find the same. Several words narrow it down, and so does the place chosen in the sidebar
@@ -40,7 +40,7 @@ Started this way, it uses the terminal's permission to read an external disk. Op
 
 For daily use, `./install.sh` puts `Media.app` into /Applications. It needs an Apple Development certificate (free, made in Xcode's settings), so that macOS asks for the disk only once. Media Dev and Media keep their data apart; the first installation copies what Media Dev has learned.
 
-If Media Viewer has been used on this Mac, the first start copies its folder setting, file list, tags, covers and thumbnails. The two apps share nothing after that.
+If Media Viewer has been used on this Mac, the first start copies its folder setting, file list, tags and covers. The two apps share nothing after that.
 
 Media folders are `YEAR/EVENT/files`. Deeper folders are fine.
 

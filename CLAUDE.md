@@ -33,13 +33,15 @@ Never build while `compare/run.sh` runs: it would swap the app being measured.
 - **HEIC**: decoded directly with ImageIO, never converted to JPEG. First at the size of the view, in full size once magnified
 - **Reading ahead**: two photos in the direction of travel and one behind (`ViewerBox.show`). In the grid, one to four screens depending on speed (`GridController.scrolled`)
 - **Search** (`SearchIndex`, `Japanese`): kanji are read with `CFStringTokenizer`, which Media Viewer could not do. The readings take about 1.5 s to work out and are kept in `readings.json`; building the index from them takes 0.1 to 0.2 s, in the background. Readings match only from the start of a word, as きょうと is also inside とうきょうと (東京都)
-- **Data taken over**: tags (`cache/tags.json`), covers (`covers.json`), chosen folder (`settings.json`). Copied once at the first start, along with the index and thumbnails
-- **Data layout**: `settings.json` and `covers.json` at the top, and `libraries/<MD5 of the media folder's path>/` with `index.json`, `tags.json`, `places.json`, `readings.json` and `thumbnails/`. Apart for each media folder, because two folders can hold different photos under the same relative path
+- **Data taken over**: tags (`cache/tags.json`), covers (`covers.json`), chosen folder (`settings.json`). Copied once at the first start, along with the index. Its thumbnails are cut to squares and not used
+- **Data layout**: `settings.json` and `covers.json` at the top, and `libraries/<MD5 of the media folder's path>/` with `index.json`, `tags.json`, `places.json`, `readings.json` and `previews/`. `thumbnails/` holds the squares from before version 2, unused, and goes with the cache. Apart for each media folder, because two folders can hold different photos under the same relative path
 - **New files**: looked for at the start, on coming to the front, when a disk is mounted and with Cmd+R. Only new and changed files are opened (by size and date). Listing thousands takes 0.07 s, reading them all 3 to 4 s
 - **Tags** (`Knowledge`, `Recognizer`): `tags.json` keeps Media Viewer's format. New and changed photos are looked at after each scan, newest first, about 0.5 s each. Results are saved every 40, so quitting loses little. "写真の中身を調べ直す…" goes through all of them, about an hour, and the old tags serve meanwhile
 - **Place names** (`PlaceNames`, `places.json`): asked of Apple in Japanese and English, so Media Viewer's `geo_dict.rs` is not needed. One question for all photos within about 100 m. Apple allows about 50 questions a minute, which is about 25 places, so a large library takes a good while, once. Media Viewer dropped a place for good when it was told to wait, and never read the place of a video
 - **Folders** (`Folder`, `FolderCards`): a folder shows all photos below it, with its subfolders as a row of cards above them, as few folders have any. Cards and grid share one `Thumbnails`. Order and size are one setting for both (owner's choice, 2027-01-01). Slow scrolling is for looking at photos, so the cards have none
-- **Finer pictures** (`Thumbnails.fine`): thumbnails are 300 px, so a place wider than that gets a 600 or 900 px square read from the photo itself, once it has been in sight for 150 ms. Only in memory: on disk they would take several times the room
+- **Rows** (`Row.fill`, `GridLayout`): photos whole, in rows of about the same height that fill the width, as in Google Photos (owner's choice, 2027-01-01). Squares cut off a quarter of a 4:3 photo, and Photos' own way leaves much empty space. Folder cards stay square, as their names stand in line then. Shapes beyond 1:2 and 3:1 are cut. The shape is in the index (`ratio`), as the places are needed before any photo is read
+- **Thumbnails**: the whole photo, 300 px on its shorter side. All that are missing are made after a scan, in the background
+- **Finer pictures** (`Thumbnails.fine`): a place whose shorter side is over 300 px gets a 600 or 900 px picture read from the photo itself, once it has been in sight for 150 ms. Only in memory: on disk they would take several times the room
 - **Staying in place** (`FolderCards`): when the size changes, the folder in the middle stays. `scrollPosition(id:)` stayed empty here, so the folders in sight are noted instead
 - **Covers**: `covers.json` keeps Media Viewer's format. They are chosen by hand, so a file that cannot be read is an error and never written over. A chosen photo that is gone gives way to the newest one
 - **Information panel** (`InfoPanel`): inside the open photo and not an `inspector`, which would change the width of the grid below each time. It follows the photo 150 ms later, as making the map held up each turn by about 20 ms
@@ -54,7 +56,6 @@ Settled while making the prototype. The owner may still change them:
 - **Build**: Swift Package and `build-app.sh`, as in `~/github/page-reader`. xcodegen is not installed
 - **Oldest macOS**: 26, needed by `MKReverseGeocodingRequest`
 - **Bundle ID**: `io.github.mczkzk.media.dev` for development, `io.github.mczkzk.media` for daily use. The data folder has the same name. Media Viewer's is `com.mediaviewer.app`
-- **Thumbnails**: Media Viewer's are reused (300 px, named by the MD5 of the relative path). Missing ones are made by the app
 - **ffmpeg**: not needed for AVI. AVFoundation decoded every frame of all AVI files in the library (Motion JPEG). No MKV file is in the library, so MKV is untested
 
 ## Steps
@@ -73,7 +74,7 @@ The version for daily use (`./install.sh`, `/Applications/Media.app`) is signed 
 
 - The dates of Media Viewer's index are the camera's clock stored as if UTC. Scanned photos only have the date their file was made, so a date is shown only when its year matches the folder's (`Dates`)
 - `NSCollectionViewPrefetching` asks too late when scrolling fast: 3% to 51% of the photos were still gray. That is why the grid reads ahead itself
-- The flow layout keeps its old item size when only the width changes, so it is invalidated by hand (`GridController.widened`)
+- The layout is not asked again when only the width changes, so it is invalidated by hand (`GridController.widened`)
 - Pictures from `compare/look.sh` leave glass, the sidebar and video black. That is the way they are drawn, not a fault of the app
 
 - A `Menu` in the toolbar keeps its first check mark when the choice changes, so it gets an `.id` of the choice

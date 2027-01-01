@@ -41,10 +41,10 @@ final class ThumbnailCell: NSCollectionViewItem {
         refining?.cancel()
         refining = nil
         guard let item = shown, let thumbnails else { return }
-        let width = picture.bounds.width * (picture.window?.backingScaleFactor ?? 2)
-        if let image = thumbnails.readyFine(item, width: width) { return put(fine: image) }
+        let shorter = min(picture.bounds.width, picture.bounds.height) * (picture.window?.backingScaleFactor ?? 2)
+        if let image = thumbnails.readyFine(item, shorter: shorter) { return put(fine: image) }
         refining = Task { [weak self] in
-            guard let image = await thumbnails.fine(item, width: width), let self, shown == item, !Task.isCancelled else { return }
+            guard let image = await thumbnails.fine(item, shorter: shorter), let self, shown == item, !Task.isCancelled else { return }
             put(fine: image)
         }
     }
@@ -74,7 +74,7 @@ final class ThumbnailView: NSView {
     var open: () -> Void = {}
     var choices: () -> NSMenu? = { nil }
     var resized: () -> Void = {}
-    private var width: CGFloat = 0
+    private var size = CGSize.zero
     private let videoMark = CALayer()
     private static let play = NSImage(systemSymbolName: "video.fill", accessibilityDescription: nil)?
         .withSymbolConfiguration(.init(pointSize: 13, weight: .regular).applying(.init(paletteColors: [.white])))
@@ -110,8 +110,8 @@ final class ThumbnailView: NSView {
 
     override func layout() {
         super.layout()
-        if bounds.width != width {
-            width = bounds.width
+        if bounds.size != size {
+            size = bounds.size
             resized()
         }
         let scale = window?.backingScaleFactor ?? 2

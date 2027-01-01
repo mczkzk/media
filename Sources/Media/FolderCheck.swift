@@ -42,7 +42,7 @@ enum FolderCheck {
         func widest() -> (place: CGFloat, picture: Int) {
             let cell = grid.visibleItems().first { $0.view.visibleRect.height > 50 } as? ThumbnailCell
             let contents = cell?.view.layer?.contents
-            return ((cell?.view.bounds.width ?? 0) * scale, contents.map { CFGetTypeID($0 as CFTypeRef) == CGImage.typeID ? ($0 as! CGImage).width : 0 } ?? 0)
+            return (min(cell?.view.bounds.width ?? 0, cell?.view.bounds.height ?? 0) * scale, contents.map { CFGetTypeID($0 as CFTypeRef) == CGImage.typeID ? min(($0 as! CGImage).width, ($0 as! CGImage).height) : 0 } ?? 0)
         }
         while library.canResize(by: 1) { library.resize(by: 1) }
         for wider in stride(from: CGFloat(0), to: 400, by: 20) where widest().place <= 300 {

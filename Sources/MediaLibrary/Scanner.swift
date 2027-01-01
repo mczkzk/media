@@ -30,7 +30,7 @@ public struct Scanner: Sendable {
 
     private struct Facts: Sendable {
         var time: Double
-        var latitude, longitude: Double?
+        var latitude, longitude, ratio: Double?
     }
 
     /// Opens only files that are new or changed since `known` was made; `progress` is told how many of those are done.
@@ -42,7 +42,7 @@ public struct Scanner: Sendable {
         for file in files {
             // The index of Media Viewer has no sizes, so after it everything is read once. That also puts right the dates it missed.
             if let item = old[file.path], item.size == file.size, item.modified == file.modified {
-                read[file.path] = Facts(time: item.mtime, latitude: item.latitude, longitude: item.longitude)
+                read[file.path] = Facts(time: item.mtime, latitude: item.latitude, longitude: item.longitude, ratio: item.ratio)
             } else {
                 unread.append(file)
             }
@@ -66,7 +66,7 @@ public struct Scanner: Sendable {
             let parts = file.path.split(separator: "/").map(String.init), facts = read[file.path]
             return MediaItem(path: file.path, year: parts[0], event: parts.count > 2 ? parts[1] : parts[0], filename: parts[parts.count - 1],
                              type: file.type, mtime: facts?.time ?? file.created, size: file.size, modified: file.modified,
-                             latitude: facts?.latitude, longitude: facts?.longitude)
+                             latitude: facts?.latitude, longitude: facts?.longitude, ratio: facts?.ratio)
         }
     }
 
@@ -117,30 +117,39 @@ public struct Scanner: Sendable {
 
     private func facts(of file: File) async -> Facts {
         let url = media.appending(path: file.path)
-        let (time, place) = file.type == .image ? Self.photoFacts(url) : await Self.videoFacts(url)
+        let (time, place, ratio) = file.type == .image ? Self.photoFacts(url) : await Self.videoFacts(url)
         // Cameras without a fix yet write 0, 0, which is in the sea.
         let isPlace = place.map { $0 != (0, 0) && abs($0.0) <= 90 && abs($0.1) <= 180 } ?? false
-        return Facts(time: time.flatMap(Self.milliseconds) ?? file.created, latitude: isPlace ? place?.0 : nil, longitude: isPlace ? place?.1 : nil)
+        return Facts(time: time.flatMap(Self.milliseconds) ?? file.created, latitude: isPlace ? place?.0 : nil, longitude: isPlace ? place?.1 : nil, ratio: ratio)
     }
 
-    private static func photoFacts(_ url: URL) -> (time: String?, place: (Double, Double)?) {
+    private static func photoFacts(_ url: URL) -> (time: String?, place: (Double, Double)?, ratio: Double?) {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return (nil, nil) }
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return (nil, nil, nil) }
+        let ratio = Decoding.size(properties).flatMap(ratio)
         let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any], tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
         let time = (exif?[kCGImagePropertyExifDateTimeOriginal] ?? tiff?[kCGImagePropertyTIFFDateTime]) as? String ?? rawTime(url)
         guard let gps = properties[kCGImagePropertyGPSDictionary] as? [CFString: Any],
-              let latitude = gps[kCGImagePropertyGPSLatitude] as? Double, let longitude = gps[kCGImagePropertyGPSLongitude] as? Double else { return (time, nil) }
+              let latitude = gps[kCGImagePropertyGPSLatitude] as? Double, let longitude = gps[kCGImagePropertyGPSLongitude] as? Double else { return (time, nil, ratio) }
         let isSouth = gps[kCGImagePropertyGPSLatitudeRef] as? String == "S", isWest = gps[kCGImagePropertyGPSLongitudeRef] as? String == "W"
-        return (time, (isSouth ? -latitude : latitude, isWest ? -longitude : longitude))
+        return (time, (isSouth ? -latitude : latitude, isWest ? -longitude : longitude), ratio)
     }
 
-    private static func videoFacts(_ url: URL) async -> (time: String?, place: (Double, Double)?) {
-        guard let metadata = try? await AVURLAsset(url: url).load(.metadata) else { return (nil, nil) }
+    private static func videoFacts(_ url: URL) async -> (time: String?, place: (Double, Double)?, ratio: Double?) {
+        let video = AVURLAsset(url: url)
+        var shape: Double?
+        if let track = try? await video.loadTracks(withMediaType: .video).first, let (size, turned) = try? await track.load(.naturalSize, .preferredTransform) {
+            shape = ratio(CGRect(origin: .zero, size: size).applying(turned).size)
+        }
+        guard let metadata = try? await video.load(.metadata) else { return (nil, nil, shape) }
         func text(_ name: AVMetadataIdentifier) async -> String? {
             try? await AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: name).first?.load(.stringValue)
         }
-        return (await text(.quickTimeMetadataCreationDate), await text(.quickTimeMetadataLocationISO6709).flatMap(place))
+        return (await text(.quickTimeMetadataCreationDate), await text(.quickTimeMetadataLocationISO6709).flatMap(place), shape)
     }
+
+    /// Rounded, as more digits would only make the index longer.
+    private static func ratio(_ size: CGSize) -> Double? { size.width > 0 && size.height > 0 ? (size.width / size.height * 1000).rounded() / 1000 : nil }
 
     /// Reads "+35.6595+139.7005+012.345/".
     static func place(_ text: String) -> (Double, Double)? {

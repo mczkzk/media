@@ -17,8 +17,10 @@ public struct MediaItem: Codable, Equatable, Sendable {
     public let modified: Double?
     /// Where it was taken.
     public let latitude, longitude: Double?
+    /// Width by height, the right way up. Missing until the file has been read.
+    public let ratio: Double?
 
-    public init(path: String, year: String, event: String, filename: String, type: Kind, mtime: Double, size: Int? = nil, modified: Double? = nil, latitude: Double? = nil, longitude: Double? = nil) {
+    public init(path: String, year: String, event: String, filename: String, type: Kind, mtime: Double, size: Int? = nil, modified: Double? = nil, latitude: Double? = nil, longitude: Double? = nil, ratio: Double? = nil) {
         self.path = path
         self.year = year
         self.event = event
@@ -29,10 +31,11 @@ public struct MediaItem: Codable, Equatable, Sendable {
         self.modified = modified
         self.latitude = latitude
         self.longitude = longitude
+        self.ratio = ratio
     }
 
     /// Without what the scanner goes by, so that it opens the file once more.
-    public var unread: MediaItem { MediaItem(path: path, year: year, event: event, filename: filename, type: type, mtime: mtime) }
+    public var unread: MediaItem { MediaItem(path: path, year: year, event: event, filename: filename, type: type, mtime: mtime, ratio: ratio) }
 }
 
 public struct YearSection: Sendable {

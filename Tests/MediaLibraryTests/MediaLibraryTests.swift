@@ -250,3 +250,24 @@ private func write(_ paths: [String], in root: URL) throws {
     #expect(try data.scrollSpeed() == 30)
     #expect(try data.oldestFirst() && data.mediaFolder()?.path == "/two")
 }
+
+@Test func rowsFillTheWidthWithoutCutting() {
+    let ratios = (0..<500).map { [1.333, 0.75, 1.778, 1.5, 0.5625, 1, 9][$0 % 7] }
+    for width in [300.0, 701, 1370, 3200] as [CGFloat] {
+        let rows = Row.fill(ratios, width: width, height: 150, gap: 2)
+        #expect(rows.flatMap(\.items) == Array(ratios.indices))
+        for (row, next) in zip(rows, rows.dropFirst()) {
+            #expect(row.frame(of: row.items.upperBound - 1).maxX == width && next.y == row.y + row.height + 2)
+            for item in row.items.dropLast() { #expect(row.frame(of: item).maxX + 2 == row.frame(of: item + 1).minX) }
+            for item in row.items where ratios[item] <= 3 { #expect(abs(row.frame(of: item).width - row.height * ratios[item]) < 4) }
+        }
+    }
+    let wide = Row.fill(ratios, width: 1370, height: 150, gap: 2).dropLast()
+    #expect(wide.allSatisfy { (105...200).contains($0.height) })
+}
+
+@Test func aFewPhotosAreNotStretched() {
+    let rows = Row.fill([1.5, 1.5], width: 1370, height: 150, gap: 2)
+    #expect(rows.count == 1 && rows[0].frame(of: 1) == CGRect(x: 227, y: 0, width: 225, height: 150))
+    #expect(Row.fill([], width: 1370, height: 150, gap: 2).isEmpty)
+}

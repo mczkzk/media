@@ -89,7 +89,7 @@ public struct DataFolder: Sendable {
         let library = library(of: media).url
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
         for name in ["settings.json", "covers.json"] { try copy(old.url.appending(path: name), to: url.appending(path: name)) }
-        for name in ["index.json", "tags.json", "thumbnails"] { try copy(old.url.appending(path: "cache/" + name), to: library.appending(path: name)) }
+        for name in ["index.json", "tags.json"] { try copy(old.url.appending(path: "cache/" + name), to: library.appending(path: name)) }
     }
 
     private func copy(_ source: URL, to copy: URL) throws {
@@ -110,11 +110,13 @@ public struct LibraryFolder: Sendable {
     var tags: URL { url.appending(path: "tags.json") }
     var places: URL { url.appending(path: "places.json") }
     private var readings: URL { url.appending(path: "readings.json") }
-    var thumbnails: URL { url.appending(path: "thumbnails") }
+    var thumbnails: URL { url.appending(path: "previews") }
+    /// Cut to squares, as Media Viewer and this app made them before version 2. Not used any more.
+    private var squares: URL { url.appending(path: "thumbnails") }
 
     private struct Index: Codable {
         /// Goes up when the scanner learns to read more, so that every file is opened once more.
-        static let current = 2
+        static let current = 3
         var version = current
         let items: [MediaItem]
     }
@@ -122,8 +124,11 @@ public struct LibraryFolder: Sendable {
     public func items() throws -> [MediaItem] {
         guard FileManager.default.fileExists(atPath: index.path) else { return [] }
         let data = try Data(contentsOf: index)
-        if let index = try? JSONDecoder().decode(Index.self, from: data), index.version == Index.current { return index.items }
-        // From Media Viewer or an earlier version. Without the size the scanner takes each file for unread.
+        if let index = try? JSONDecoder().decode(Index.self, from: data) {
+            // Without the size the scanner takes each file for unread.
+            return index.version == Index.current ? index.items : index.items.map(\.unread)
+        }
+        // From Media Viewer.
         return try JSONDecoder().decode([MediaItem].self, from: data).map(\.unread)
     }
 
@@ -142,13 +147,19 @@ public struct LibraryFolder: Sendable {
         return index
     }
 
-    /// Named as Media Viewer names them, so that its thumbnails can be used.
+    public func withoutThumbnail(_ items: [MediaItem]) -> [MediaItem] {
+        let made = Set((try? FileManager.default.contentsOfDirectory(atPath: thumbnails.path)) ?? [])
+        return items.filter { !made.contains(thumbnail(of: $0.path).lastPathComponent) }
+    }
+
     public func thumbnail(of path: String) -> URL { thumbnails.appending(path: md5(path) + ".jpg") }
 
     /// They are made again when they are next shown. Only the thumbnails: tags and place names take long to learn.
     public func forgetThumbnails() throws {
-        for file in try FileManager.default.contentsOfDirectory(at: thumbnails, includingPropertiesForKeys: nil) where file.pathExtension == "jpg" {
-            try FileManager.default.removeItem(at: file)
+        for folder in [thumbnails, squares] where FileManager.default.fileExists(atPath: folder.path) {
+            for file in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) where file.pathExtension == "jpg" {
+                try FileManager.default.removeItem(at: file)
+            }
         }
     }
 
