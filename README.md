@@ -18,6 +18,7 @@ A native macOS viewer for local photo and video libraries, laid out like Apple's
 - **Place names** - In Japanese and English, for photos and videos that know where they were taken. **This and the map in the information panel are the only things that leave your Mac**: the coordinates go to Apple's maps, the photos do not
 - **Folders** - All folders as cards under their year, also folders within folders
 - **Covers** - Choose the photo on a folder's card with a right click in the grid or the button above an open photo. Otherwise it is the newest one
+- **Slow scrolling** - The space key or the double arrow button lets the grid move down by itself, at one of three speeds from the View menu. It rests while a photo is open, and the screen stays on meanwhile
 - **Order** - Newest or oldest first, from the toolbar or the View menu. Kept for the next start
 - **Information** - Camera, settings, size, map, place and tags beside the open photo (Cmd+I). Click a tag to search for it
 - **Photo sizes** - Cmd++ and Cmd+-, or the buttons at the top right

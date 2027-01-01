@@ -17,6 +17,8 @@ public struct DataFolder: Sendable {
         var mediaBasePath: String
         /// Missing in a file from Media Viewer.
         var oldestFirst: Bool?
+        /// Of the slow scrolling, in points a second.
+        var scrollSpeed: Double?
     }
 
     var settings: URL { url.appending(path: "settings.json") }
@@ -37,6 +39,14 @@ public struct DataFolder: Sendable {
     }
 
     public func oldestFirst() throws -> Bool { try savedSettings()?.oldestFirst ?? false }
+
+    public func scrollSpeed() throws -> Double? { try savedSettings()?.scrollSpeed }
+
+    public func setScrollSpeed(_ speed: Double) throws {
+        guard var new = try savedSettings() else { return }
+        new.scrollSpeed = speed
+        try JSONEncoder().encode(new).write(to: settings, options: .atomic)
+    }
 
     /// Does nothing before a folder has been chosen, as there is nothing to put in order then.
     public func setOldestFirst(_ isOldestFirst: Bool) throws {

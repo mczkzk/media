@@ -40,6 +40,7 @@ Never build while `compare/run.sh` runs: it would swap the app being measured.
 - **Folders** (`Folder`, `FolderCards`): a folder shows all photos below it, with its subfolders as a row of cards above them, as only 6 folders have any. Cards and grid share one `Thumbnails`
 - **Covers**: `covers.json` keeps Media Viewer's format. They are chosen by hand, so a file that cannot be read is an error and never written over. A chosen photo that is gone gives way to the newest one
 - **Information panel** (`InfoPanel`): inside the open photo and not an `inspector`, which would change the width of the grid below each time. It follows the photo 150 ms later, as making the map held up each turn by about 20 ms
+- **Slow scrolling** (`GridController.moveOn`): moves by the same whole number of pixels at every frame, so the real speed differs a little with the screen (50 and not 60 points a second at 50 Hz). Uneven steps would tremble
 - **Clearing the cache** deletes only the thumbnails and reads all files again. Tags, place names and covers stay, as they take long or were chosen by hand. It refuses when the disk is not there
 - **Index version**: raise `Index.current` in `DataFolder.swift` when the scanner learns to read more from a file. Everything is then read once more, in 3 to 4 s
 - **A folder that cannot be read stops the whole scan**, and the old index stays. Otherwise a disconnected disk or a refused permission would look like deleted photos
@@ -74,6 +75,8 @@ The version for daily use (`./install.sh`, `/Applications/Media.app`) is signed 
 - The flow layout keeps its old item size when only the width changes, so it is invalidated by hand (`GridController.widened`)
 - Pictures from `compare/look.sh` leave glass, the sidebar and video black. That is the way they are drawn, not a fault of the app
 
+- A `Menu` in the toolbar keeps its first check mark when the choice changes, so it gets an `.id` of the choice
+- The button for slow scrolling is a double chevron, the usual sign for scrolling down. A play mark looked like a slide show of memories to the owner, a single arrow like a download. No menu arrow stands beside a symbol that has arrows itself, so the speeds are only in the View menu
 - `NSCollectionView.indexPathsForVisibleItems` also holds items above the visible area. Use `GridController.topPath` for the first one in sight
 - Against Media Viewer's index, 68 dates differ. Its dates there are when the file was made, although the files do hold the time they were taken. The bundled ffprobe was found without permission to run, which may be why for the videos
 - ImageIO leaves out Exif dates with milliseconds (Microsoft Pix), so `Scanner.rawTime` reads those as text

@@ -245,6 +245,8 @@ private func write(_ paths: [String], in root: URL) throws {
     try data.setMediaFolder(URL(filePath: "/one"))
     #expect(try data.oldestFirst() == false)
     try data.setOldestFirst(true)
+    try data.setScrollSpeed(30)
     try data.setMediaFolder(URL(filePath: "/two"))
+    #expect(try data.scrollSpeed() == 30)
     #expect(try data.oldestFirst() && data.mediaFolder()?.path == "/two")
 }

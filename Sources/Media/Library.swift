@@ -28,6 +28,19 @@ enum Place: Hashable {
     }
 }
 
+/// How fast the grid moves by itself, in points a second.
+enum ScrollSpeed: Double, CaseIterable {
+    case slow = 30, medium = 60, fast = 120
+
+    var name: String {
+        switch self {
+        case .slow: "遅い"
+        case .medium: "普通"
+        case .fast: "速い"
+        }
+    }
+}
+
 struct Year {
     let year: String
     let folders: [Folder]
@@ -82,6 +95,9 @@ final class Library {
     /// Whether the information panel is beside the open photo.
     var showsInfo = false
     private(set) var oldestFirst = false
+    /// Whether the grid moves down by itself. It rests while a photo is open.
+    var scrollsSlowly = false
+    private(set) var scrollSpeed = ScrollSpeed.medium
     private var covers: [String: String] = [:]
     @ObservationIgnored private(set) var lastFolder: String?
     @ObservationIgnored private(set) var thumbnails: Thumbnails?
@@ -102,6 +118,16 @@ final class Library {
     /// DATA is for checks, which must not touch the real one.
     @ObservationIgnored private let data = ProcessInfo.processInfo.environment["DATA"].map { DataFolder(url: URL(filePath: $0)) }
         ?? DataFolder(bundleID: Bundle.main.bundleIdentifier ?? "io.github.mczkzk.media.dev")
+
+    /// A search finds photos, and not folders.
+    var showsCards: Bool { place == .folders && query.isEmpty }
+    var canScrollSlowly: Bool { opened == nil && !showsCards && !items.isEmpty }
+
+    func scroll(at speed: ScrollSpeed) {
+        scrollSpeed = speed
+        // If it cannot be saved, the next start only begins with the other speed.
+        try? data.setScrollSpeed(speed.rawValue)
+    }
 
     var hasPhotos: Bool { !everything.isEmpty }
     var photoCount: Int { found.count }
@@ -150,6 +176,8 @@ final class Library {
         // Without them the folders still show their first photo.
         covers = (try? data.covers(of: folder)) ?? [:]
         oldestFirst = (try? data.oldestFirst()) ?? false
+        scrollSpeed = (try? data.scrollSpeed()).flatMap(ScrollSpeed.init) ?? .medium
+        scrollsSlowly = false
         lastFolder = nil
         thumbnails = Thumbnails(media: folder, files: files)
         media = folder
@@ -282,6 +310,7 @@ final class Library {
     func searchEverywhere(for new: String) {
         place = .all
         opened = nil
+        scrollsSlowly = false
         query = new
         select()
     }
@@ -350,10 +379,12 @@ final class Library {
         guard new != query else { return }
         query = new
         opened = nil
+        scrollsSlowly = false
         select()
     }
 
     func go(to new: Place) {
+        scrollsSlowly = false
         // Remembered by the card in the list of all folders, also when coming from a folder within it.
         if case .folder(let path) = new { lastFolder = path.split(separator: "/").prefix(2).joined(separator: "/") }
         place = new

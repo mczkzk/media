@@ -8,12 +8,19 @@ struct GridView: NSViewRepresentable {
     let thumbnails: Thumbnails
     let revision: Int
     let side: CGFloat
+    /// Nil while it stands still.
+    let speed: ScrollSpeed?
 
     func makeCoordinator() -> GridController { GridController(library: library, thumbnails: thumbnails) }
 
     func makeNSView(context: Context) -> NSScrollView { context.coordinator.scrollView }
 
-    func updateNSView(_ view: NSScrollView, context: Context) { context.coordinator.show(revision, side: side) }
+    func updateNSView(_ view: NSScrollView, context: Context) { 
+        context.coordinator.show(revision, side: side)
+        context.coordinator.scroll(at: speed)
+    }
+
+    static func dismantleNSView(_ view: NSScrollView, coordinator: GridController) { coordinator.close() }
 }
 
 /// As many columns as fit at the smallest width, which then share what is left over.
@@ -52,6 +59,11 @@ final class GridController: NSObject, NSCollectionViewDataSource, NSCollectionVi
     private var ahead: Set<IndexPath> = []
     private var lastTop: CGFloat = 0
     private var width: CGFloat = 0
+    private var speed: ScrollSpeed?
+    private var link: CADisplayLink?
+    private var frames = 0
+    private var staysAwake: NSObjectProtocol?
+    private var keys: Any?
 
     init(library: Library, thumbnails: Thumbnails) {
         self.library = library
@@ -69,6 +81,51 @@ final class GridController: NSObject, NSCollectionViewDataSource, NSCollectionVi
         // The flow layout keeps its old item size when only the width changes.
         NotificationCenter.default.addObserver(self, selector: #selector(widened), name: NSView.frameDidChangeNotification, object: scrollView)
         NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
+        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            // In the search field a space is a space, and an open video plays and stops with it.
+            guard let self, event.window === scrollView.window, event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
+                  !(event.window?.firstResponder is NSText), library.canScrollSlowly else { return event }
+            switch event.charactersIgnoringModifiers {
+            case " ": library.scrollsSlowly.toggle()
+            case "\u{1b}" where library.scrollsSlowly: library.scrollsSlowly = false
+            default: return event
+            }
+            return nil
+        }
+    }
+
+    func close() {
+        scroll(at: nil)
+        if let keys { NSEvent.removeMonitor(keys) }
+        keys = nil
+    }
+
+    func scroll(at new: ScrollSpeed?) {
+        guard new != speed else { return }
+        speed = new
+        link?.invalidate()
+        link = nil
+        if let staysAwake { ProcessInfo.processInfo.endActivity(staysAwake) }
+        staysAwake = nil
+        guard new != nil else { return }
+        frames = 0
+        link = scrollView.displayLink(target: self, selector: #selector(moveOn))
+        link?.add(to: .main, forMode: .common)
+        // Nobody touches the Mac while watching, and the screen would go dark.
+        staysAwake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Scrolling slowly")
+    }
+
+    @objc private func moveOn(_ link: CADisplayLink) {
+        guard let speed, link.duration > 0 else { return }
+        // The same whole number of pixels each time, as uneven steps are seen as trembling at this speed.
+        let scale = scrollView.window?.backingScaleFactor ?? 2, wanted = speed.rawValue * link.duration * scale
+        let pixels = max(1, wanted.rounded())
+        frames += 1
+        guard frames % max(1, Int((pixels / wanted).rounded())) == 0 else { return }
+        // From where it is now, so that the wheel can be used meanwhile.
+        let now = scrollView.contentView.bounds, end = collectionView.frame.height - now.height
+        guard now.minY < end else { return library.scrollsSlowly = false }
+        scroll(to: min(end, now.minY + pixels / scale))
     }
 
     func show(_ revision: Int, side: CGFloat) {

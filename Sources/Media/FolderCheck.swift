@@ -73,6 +73,63 @@ enum FolderCheck {
         library.sort(oldestFirst: false)
         library.opened = nil
 
+        // What has a check mark among these names, in the toolbar and the menu bar. Each menu has to agree.
+        func checked(_ names: [String]) -> [String] {
+            func menus(in view: NSView) -> [NSMenu] {
+                ((view as? NSSegmentedControl).map { control in (0..<control.segmentCount).compactMap(control.menu(forSegment:)) } ?? []) + view.subviews.flatMap(menus)
+            }
+            func marks(in menu: NSMenu) -> [String] {
+                menu.delegate?.menuNeedsUpdate?(menu)
+                menu.update()
+                return menu.items.flatMap { ($0.state == .on && names.contains($0.title) ? [$0.title] : []) + ($0.submenu.map(marks) ?? []) }
+            }
+            let bar = [NSApp.mainMenu].compactMap { $0 }, tools = grid.window?.toolbar?.items.compactMap(\.menuFormRepresentation?.submenu) ?? []
+            return (bar + tools + (grid.window?.contentView?.superview.map(menus) ?? [])).flatMap(marks)
+        }
+        for speed in [ScrollSpeed.fast, .slow, .medium] {
+            library.scroll(at: speed)
+            try? await Task.sleep(for: .milliseconds(200))
+            let marks = checked(ScrollSpeed.allCases.map(\.name))
+            expect(Set(marks) == [speed.name], "marks the speed in the menu: \(speed.name), \(marks)")
+        }
+        for oldest in [true, false] {
+            library.sort(oldestFirst: oldest)
+            try? await Task.sleep(for: .milliseconds(200))
+            let marks = checked(["新しい順", "古い順"])
+            expect(marks.count >= 2 && Set(marks) == [oldest ? "古い順" : "新しい順"], "marks the order in the menu: \(marks)")
+        }
+
+        func y() -> CGFloat { scroll.contentView.bounds.minY }
+        func press(_ key: String, code: UInt16) {
+            if let window = grid.window, let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                                                      context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code) { NSApp.sendEvent(event) }
+        }
+        press(" ", code: 49)
+        try? await Task.sleep(for: .milliseconds(300))
+        let start = y(), clock = ContinuousClock.now
+        try? await Task.sleep(for: .seconds(2))
+        let speed = (y() - start) / ((ContinuousClock.now - clock) / .seconds(1))
+        expect(library.scrollsSlowly && (45...75).contains(speed), "scrolls slowly after the space key: \(Int(speed)) points a second")
+        library.opened = 5
+        try? await Task.sleep(for: .milliseconds(300))
+        let rest = y()
+        try? await Task.sleep(for: .milliseconds(500))
+        expect(y() == rest, "rests while a photo is open")
+        library.opened = nil
+        try? await Task.sleep(for: .milliseconds(500))
+        expect(y() > rest, "and goes on afterwards")
+        press(" ", code: 49)
+        try? await Task.sleep(for: .milliseconds(200))
+        let stopped = y()
+        try? await Task.sleep(for: .milliseconds(300))
+        expect(!library.scrollsSlowly && y() == stopped, "stops with the space key")
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: grid.frame.height - scroll.contentView.bounds.height - 10))
+        library.scrollsSlowly = true
+        try? await Task.sleep(for: .milliseconds(800))
+        expect(!library.scrollsSlowly && abs(y() - (grid.frame.height - scroll.contentView.bounds.height)) < 1, "stops by itself at the end")
+        scroll.contentView.scroll(to: .zero)
+        scroll.reflectScrolledClipView(scroll.contentView)
+
         try? await Task.sleep(for: .milliseconds(500))
         let made = library.files.map { $0.thumbnail(of: "2024/trip/399.jpg") }, tags = await library.about(library.items[0]).tags
         func number(_ url: URL?) -> Int? { url.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.systemFileNumber] as? Int } }

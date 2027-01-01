@@ -43,7 +43,7 @@ enum Measure {
                 try? picture.representation(using: .png, properties: [:])?.write(to: URL(filePath: folder).appending(path: name + ".png"))
             }
             let steps: [(String, () -> Void)] = [
-                ("library", {}), ("larger", { library.resize(by: 1) }), ("photo", { library.opened = photo + 3 }),
+                ("library", {}), ("larger", { library.resize(by: 1) }), ("moving", { library.scrollsSlowly = true }), ("still", { library.scrollsSlowly = false }), ("photo", { library.opened = photo + 3 }),
                 ("videos", { library.go(to: .videos) }), ("video", { library.opened = 0 }),
                 ("info", { library.go(to: .all); library.showsInfo = true; library.opened = library.items.firstIndex { $0.type == .image && $0.latitude != nil } }),
                 ("folders", { library.go(to: .folders) }),
@@ -65,7 +65,13 @@ enum Measure {
                 }
             }
             // Glass and video come out empty in these pictures, so the list is drawn alone and the video only asked.
-            if let list = find(NSOutlineView.self, in: content) { draw(list, as: "sidebar") }
+            if let list = find(NSOutlineView.self, in: content) {
+                draw(list, as: "sidebar")
+                if let activity = library.activity, let area = list.enclosingScrollView {
+                    let below = area.convert(area.bounds, to: nil).minY
+                    print(below > 20 ? " ok " : "FAILED", "list ends \(Int(below)) points above the bottom, with: \(activity)")
+                }
+            }
             exit(0)
         }
 

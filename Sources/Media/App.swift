@@ -29,6 +29,9 @@ struct MediaApp: App {
             CommandGroup(before: .sidebar) {
                 OrderPicker(library: library).disabled(!library.hasPhotos)
                 Divider()
+                Button(library.scrollsSlowly ? "スクロールを止める" : "ゆっくりスクロール") { library.scrollsSlowly.toggle() }.disabled(!library.canScrollSlowly)
+                Menu("スクロールの速さ") { SpeedPicker(library: library) }
+                Divider()
                 Button("拡大") { library.resize(by: 1) }.keyboardShortcut("+").disabled(!library.canResize(by: 1))
                 Button("縮小") { library.resize(by: -1) }.keyboardShortcut("-").disabled(!library.canResize(by: -1))
                 Divider()
@@ -74,6 +77,17 @@ private struct OrderPicker: View {
     }
 }
 
+private struct SpeedPicker: View {
+    let library: Library
+
+    var body: some View {
+        Picker("スクロールの速さ", selection: Binding(get: { library.scrollSpeed }, set: { library.scroll(at: $0) })) {
+            ForEach(ScrollSpeed.allCases, id: \.self) { Text($0.name) }
+        }
+        .pickerStyle(.inline)
+    }
+}
+
 @MainActor
 private func learnAgain(_ library: Library) {
     let alert = NSAlert()
@@ -110,9 +124,10 @@ struct MainView: View {
                 VStack(spacing: 0) {
                     let subfolders = library.subfolders
                     if !subfolders.isEmpty { SubfolderRow(library: library, thumbnails: thumbnails, folders: subfolders).id(library.place) }
-                    GridView(library: library, thumbnails: thumbnails, revision: library.revision, side: library.side).id(media)
+                    GridView(library: library, thumbnails: thumbnails, revision: library.revision, side: library.side,
+                             speed: library.scrollsSlowly && library.canScrollSlowly ? library.scrollSpeed : nil).id(media)
                 }
-                if showsCards { FolderCards(library: library, thumbnails: thumbnails) }
+                if library.showsCards { FolderCards(library: library, thumbnails: thumbnails) }
                 if library.items.isEmpty {
                     ContentUnavailableView.search(text: library.query).background(Color(nsColor: .windowBackgroundColor))
                 }
@@ -139,9 +154,6 @@ struct MainView: View {
         }
     }
 
-    /// A search finds photos, and not folders.
-    private var showsCards: Bool { library.place == .folders && library.query.isEmpty }
-
     private var openedItem: MediaItem? { library.opened.map { library.items[$0] } }
 
     private var title: String { openedItem.map { Dates.moment($0) } ?? library.place.name }
@@ -151,7 +163,8 @@ struct MainView: View {
         if let progress = library.progress { return "新しいファイルを読み込み中 \(progress.done) / \(progress.of)" }
         // What is shown then is the library as it was the last time.
         if let problem = library.problem { return problem }
-        return library.query.isEmpty ? library.period : "「\(library.query)」 \(library.items.count)件"
+        let count = "\(library.items.count.formatted())件"
+        return library.query.isEmpty ? "\(library.period)  \(count)" : "「\(library.query)」 \(count)"
     }
 
     @ToolbarContentBuilder private var tools: some ToolbarContent {
@@ -169,14 +182,26 @@ struct MainView: View {
                     Button("上のフォルダに戻る", systemImage: "chevron.left") { library.goUp() }.help("上のフォルダに戻る")
                 }
             }
-            if !showsCards {
+            if !library.showsCards {
+                ToolbarItem(placement: .primaryAction) {
+                    let name = library.scrollsSlowly ? "スクロールを止める" : "ゆっくりスクロール"
+                    // The speeds are only in the menu bar, as their arrow would stand right beside these two.
+                    Button(name, systemImage: library.scrollsSlowly ? "pause.fill" : "chevron.down.2") { library.scrollsSlowly.toggle() }
+                        .help("\(name) (スペースキー)").disabled(!library.canScrollSlowly)
+                }
+                // Without these the system puts all of them into one capsule, as if they belonged together.
+                ToolbarSpacer(.fixed, placement: .primaryAction)
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button("縮小", systemImage: "minus") { library.resize(by: -1) }.help("写真を小さく").disabled(!library.canResize(by: -1))
                     Button("拡大", systemImage: "plus") { library.resize(by: 1) }.help("写真を大きく").disabled(!library.canResize(by: 1))
                 }
             }
+            ToolbarSpacer(.fixed, placement: .primaryAction)
             ToolbarItem(placement: .primaryAction) {
-                Menu("並び順", systemImage: "arrow.up.arrow.down") { OrderPicker(library: library) }.help("並び順").disabled(!library.hasPhotos)
+                Menu("並び順", systemImage: "arrow.up.arrow.down") { OrderPicker(library: library) }
+                    // Its arrow would stand right beside the two of the symbol.
+                    .menuIndicator(.hidden)
+                    .id(library.oldestFirst).help("並び順").disabled(!library.hasPhotos)
             }
         }
     }
@@ -198,23 +223,25 @@ private struct Sidebar: View {
     let library: Library
 
     var body: some View {
-        List(selection: Binding(get: { library.place }, set: { if let place = $0 { library.go(to: place) } })) {
-            Label("ライブラリ", systemImage: "photo.on.rectangle").tag(Place.all)
-            Label("動画", systemImage: "video").tag(Place.videos)
-            Label("フォルダ", systemImage: "rectangle.stack").tag(Place.folders)
-            Section("年") {
-                ForEach(library.years, id: \.year) { year in
-                    DisclosureGroup {
-                        ForEach(year.folders) { FolderRow(folder: $0) }
-                    } label: {
-                        Label(year.year, systemImage: "calendar").tag(Place.year(year.year))
+        // Below the list and not over it, where the rows would show through the text.
+        VStack(spacing: 0) {
+            List(selection: Binding(get: { library.place }, set: { if let place = $0 { library.go(to: place) } })) {
+                Label("ライブラリ", systemImage: "photo.on.rectangle").tag(Place.all)
+                Label("動画", systemImage: "video").tag(Place.videos)
+                Label("フォルダ", systemImage: "rectangle.stack").tag(Place.folders)
+                Section("年") {
+                    ForEach(library.years, id: \.year) { year in
+                        DisclosureGroup {
+                            ForEach(year.folders) { FolderRow(folder: $0) }
+                        } label: {
+                            Label(year.year, systemImage: "calendar").tag(Place.year(year.year))
+                        }
                     }
                 }
             }
-        }
-        .listStyle(.sidebar)
-        .safeAreaInset(edge: .bottom) {
+            .listStyle(.sidebar)
             if let activity = library.activity {
+                Divider()
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.mini)
                     Text(activity).font(.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(2)
