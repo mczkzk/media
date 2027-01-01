@@ -1,0 +1,46 @@
+import Foundation
+
+/// A photo or video, as the index of Media Viewer describes it.
+public struct MediaItem: Codable, Sendable {
+    public enum Kind: String, Codable, Sendable { case image, video }
+
+    /// Path below the media folder, such as "2025/20250412_Trip/IMG_0001.HEIC".
+    public let path: String
+    public let year: String
+    public let event: String
+    public let filename: String
+    public let type: Kind
+    /// When it was taken, in milliseconds since 1970. The name is the one in the index file.
+    public let mtime: Double
+
+    public init(path: String, year: String, event: String, filename: String, type: Kind, mtime: Double) {
+        self.path = path
+        self.year = year
+        self.event = event
+        self.filename = filename
+        self.type = type
+        self.mtime = mtime
+    }
+}
+
+public struct YearSection: Sendable {
+    public let year: String
+    public let items: [MediaItem]
+
+    public init(year: String, items: [MediaItem]) {
+        self.year = year
+        self.items = items
+    }
+}
+
+/// Newest year first, and newest first within a year. Files taken at the same moment keep their order.
+public func sections(of items: [MediaItem]) -> [YearSection] {
+    Dictionary(grouping: items, by: \.year)
+        .sorted { $0.key > $1.key }
+        .map { year, items in
+            let sorted = items.enumerated().sorted { a, b in
+                a.element.mtime != b.element.mtime ? a.element.mtime > b.element.mtime : a.offset < b.offset
+            }
+            return YearSection(year: year, items: sorted.map(\.element))
+        }
+}

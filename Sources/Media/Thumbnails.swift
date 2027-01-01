@@ -1,0 +1,78 @@
+import AppKit
+import MediaLibrary
+
+/// Reads thumbnails away from the main thread, and keeps the latest ones in memory.
+@MainActor
+final class Thumbnails {
+    /// Touched only on the main thread; the reading itself just carries it along.
+    private final class Job: @unchecked Sendable {
+        var operation: Operation?
+        var receivers: [ObjectIdentifier: (CGImage?) -> Void] = [:]
+        /// Asked for before the cell is on the screen.
+        var isAhead = false
+    }
+
+    private let media: URL
+    private let data: DataFolder
+    private let images = NSCache<NSString, CGImage>()
+    private let queue = OperationQueue()
+    private var jobs: [String: Job] = [:]
+
+    init(media: URL, data: DataFolder) {
+        self.media = media
+        self.data = data
+        images.totalCostLimit = 500 << 20
+        queue.maxConcurrentOperationCount = ProcessInfo.processInfo.activeProcessorCount
+        queue.qualityOfService = .userInitiated
+    }
+
+    func ready(_ item: MediaItem) -> CGImage? { images.object(forKey: item.path as NSString) }
+
+    func read(_ item: MediaItem, for receiver: AnyObject, then done: @escaping (CGImage?) -> Void) {
+        let job = job(for: item)
+        job.receivers[ObjectIdentifier(receiver)] = done
+        job.operation?.queuePriority = .high
+    }
+
+    func stop(_ item: MediaItem, for receiver: AnyObject) {
+        guard let job = jobs[item.path] else { return }
+        job.receivers[ObjectIdentifier(receiver)] = nil
+        drop(item, ifUnwanted: job)
+    }
+
+    func prepare(_ item: MediaItem) {
+        if ready(item) == nil { job(for: item).isAhead = true }
+    }
+
+    func stopPreparing(_ item: MediaItem) {
+        guard let job = jobs[item.path] else { return }
+        job.isAhead = false
+        drop(item, ifUnwanted: job)
+    }
+
+    private func drop(_ item: MediaItem, ifUnwanted job: Job) {
+        guard job.receivers.isEmpty, !job.isAhead else { return }
+        job.operation?.cancel()
+        jobs[item.path] = nil
+    }
+
+    private func job(for item: MediaItem) -> Job {
+        if let job = jobs[item.path] { return job }
+        let job = Job()
+        jobs[item.path] = job
+        let operation = BlockOperation { [weak self, media, data] in
+            let image = Decoding.thumbnail(of: item, in: media, data: data)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let image { self.images.setObject(image, forKey: item.path as NSString, cost: image.bytesPerRow * image.height) }
+                // A later job for the same photo is not this one's to finish.
+                guard self.jobs[item.path] === job else { return }
+                self.jobs[item.path] = nil
+                for done in job.receivers.values { done(image) }
+            }
+        }
+        job.operation = operation
+        queue.addOperation(operation)
+        return job
+    }
+}

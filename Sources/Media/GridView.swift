@@ -1,0 +1,168 @@
+import AppKit
+import MediaLibrary
+import SwiftUI
+
+/// Every photo in one long grid, under its year. AppKit, because it stays smooth with thousands of them.
+struct GridView: NSViewRepresentable {
+    let library: Library
+    let media: URL
+    let sections: [YearSection]
+    let side: CGFloat
+
+    func makeCoordinator() -> GridController { GridController(library: library, media: media) }
+
+    func makeNSView(context: Context) -> NSScrollView { context.coordinator.scrollView }
+
+    func updateNSView(_ view: NSScrollView, context: Context) { context.coordinator.show(sections, of: library.place, side: side) }
+}
+
+/// As many columns as fit at the smallest width, which then share what is left over.
+final class GridLayout: NSCollectionViewFlowLayout {
+    var smallest: CGFloat = 150
+
+    override func prepare() {
+        if let width = collectionView?.enclosingScrollView?.contentView.bounds.width {
+            let gap: CGFloat = 2
+            let room = max(smallest, width)
+            let columns = floor((room + gap) / (smallest + gap))
+            // Rounded down, or the last column could be pushed to the next row.
+            let side = floor((room - gap * (columns - 1)) / columns)
+            itemSize = NSSize(width: side, height: side)
+            minimumInteritemSpacing = gap
+            minimumLineSpacing = gap
+            sectionInset = NSEdgeInsets(top: 0, left: 0, bottom: 12, right: 0)
+            headerReferenceSize = NSSize(width: width, height: 44)
+        }
+        super.prepare()
+    }
+}
+
+@MainActor
+final class GridController: NSObject, NSCollectionViewDataSource, NSCollectionViewDelegate {
+    let scrollView = NSScrollView()
+    let collectionView = NSCollectionView()
+    private let library: Library
+    private let thumbnails: Thumbnails
+    private let layout = GridLayout()
+    private var place = Place.all
+    private var sections: [YearSection] = []
+    private var ahead: Set<IndexPath> = []
+    private var lastTop: CGFloat = 0
+    private var width: CGFloat = 0
+
+    init(library: Library, media: URL) {
+        self.library = library
+        thumbnails = Thumbnails(media: media, data: library.data)
+        super.init()
+        collectionView.collectionViewLayout = layout
+        collectionView.register(ThumbnailCell.self, forItemWithIdentifier: ThumbnailCell.id)
+        collectionView.register(YearHeader.self, forSupplementaryViewOfKind: NSCollectionView.elementKindSectionHeader, withIdentifier: YearHeader.id)
+        collectionView.dataSource = self
+        collectionView.delegate = self
+        scrollView.documentView = collectionView
+        scrollView.hasVerticalScroller = true
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        scrollView.postsFrameChangedNotifications = true
+        // The flow layout keeps its old item size when only the width changes.
+        NotificationCenter.default.addObserver(self, selector: #selector(widened), name: NSView.frameDidChangeNotification, object: scrollView)
+        NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
+    }
+
+    func show(_ new: [YearSection], of place: Place, side: CGFloat) {
+        if layout.smallest != side { resize(to: side) }
+        // Opening a photo comes by here too, and must leave the grid as it is.
+        guard place != self.place || sections.isEmpty, !new.isEmpty else { return }
+        for path in ahead { thumbnails.stopPreparing(item(at: path)) }
+        ahead = []
+        self.place = place
+        sections = new
+        collectionView.reloadData()
+        collectionView.layoutSubtreeIfNeeded()
+        scroll(to: 0)
+        scrolled()
+    }
+
+    /// The photo at the top stays there, whatever the number of columns becomes.
+    private func resize(to side: CGFloat) {
+        let top = collectionView.indexPathsForVisibleItems().min()
+        layout.smallest = side
+        layout.invalidateLayout()
+        collectionView.layoutSubtreeIfNeeded()
+        if let top, let place = layout.layoutAttributesForItem(at: top) { scroll(to: top.item == 0 ? place.frame.minY - layout.headerReferenceSize.height : place.frame.minY) }
+    }
+
+    @objc private func widened() {
+        guard scrollView.contentView.bounds.width != width else { return }
+        width = scrollView.contentView.bounds.width
+        resize(to: layout.smallest)
+    }
+
+    private func scroll(to y: CGFloat) {
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: y))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+
+    private func item(at path: IndexPath) -> MediaItem { sections[path.section].items[path.item] }
+
+    func numberOfSections(in collectionView: NSCollectionView) -> Int { sections.count }
+
+    func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int { sections[section].items.count }
+
+    func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt path: IndexPath) -> NSCollectionViewItem {
+        let cell = collectionView.makeItem(withIdentifier: ThumbnailCell.id, for: path)
+        if let cell = cell as? ThumbnailCell {
+            cell.show(item(at: path), from: thumbnails)
+            cell.open = { [weak self] in
+                guard let self else { return }
+                library.opened = sections[..<path.section].reduce(path.item) { $0 + $1.items.count }
+            }
+        }
+        return cell
+    }
+
+    func collectionView(_ collectionView: NSCollectionView, viewForSupplementaryElementOfKind kind: String, at path: IndexPath) -> NSView {
+        let view = collectionView.makeSupplementaryView(ofKind: kind, withIdentifier: YearHeader.id, for: path)
+        (view as? YearHeader)?.show(sections[path.section])
+        return view
+    }
+
+    /// Reads what comes next before it is on the screen. AppKit's own prefetching asks too late when scrolling fast.
+    @objc private func scrolled() {
+        let area = scrollView.contentView.bounds
+        let distance = area.minY - lastTop
+        lastTop = area.minY
+        guard !sections.isEmpty else { return }
+        // The faster it goes, the further ahead, as reading takes the same time. A jump to another place has no direction.
+        let isJump = abs(distance) > area.height * 2
+        let far = isJump ? area.height : min(area.height * 4, max(area.height, abs(distance) * 10)), near = area.height / 2
+        let above = distance < 0 && !isJump ? far : near, below = distance < 0 && !isJump ? near : far
+        let wanted = NSRect(x: 0, y: area.minY - above, width: area.width, height: above + area.height + below)
+        let paths = Set(layout.layoutAttributesForElements(in: wanted).filter { $0.representedElementCategory == .item }.compactMap(\.indexPath))
+        for path in ahead.subtracting(paths) { thumbnails.stopPreparing(item(at: path)) }
+        for path in paths.subtracting(ahead).sorted() { thumbnails.prepare(item(at: path)) }
+        ahead = paths
+    }
+}
+
+final class YearHeader: NSView {
+    static let id = NSUserInterfaceItemIdentifier("year")
+    private let label = NSTextField(labelWithString: "")
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("not made from a file") }
+
+    func show(_ section: YearSection) {
+        let text = NSMutableAttributedString(string: section.year, attributes: [.font: NSFont.systemFont(ofSize: 20, weight: .semibold), .foregroundColor: NSColor.labelColor])
+        text.append(NSAttributedString(string: "  \(section.items.count)件", attributes: [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.secondaryLabelColor]))
+        label.attributedStringValue = text
+    }
+}

@@ -1,0 +1,115 @@
+# CLAUDE.md
+
+Rewrite of `~/github/media-viewer` (Tauri, "Media Viewer") as a native Swift app called "Media", for the owner's own use.
+Guiding rule: effort does not count. If Swift makes something even a little better, use Swift.
+
+## Iron rule
+
+**The original photos and videos are read-only.** Never edit, move, rename or delete them.
+All app data goes below Application Support and nowhere else. That is why nothing is kept in UserDefaults.
+
+## Commands
+
+```sh
+swift test
+./build-app.sh                                 # .build/Media Dev.app
+".build/Media Dev.app/Contents/MacOS/Media"    # start it from the terminal, see "External disk"
+compare/look.sh <folder>                       # checks places, draws screens (private photos: never into the repository)
+compare/run.sh 2                               # speed against Media Viewer
+MEASURE=scroll (or turns)                      # only half of the app's own measurement, for a quick check
+```
+
+Never build while `compare/run.sh` runs: it would swap the app being measured.
+
+## Decisions
+
+- **Repository**: `mczkzk/media`, private. media-viewer stays as it is, apart
+- **Name**: "Media", to sit naturally beside macOS's Photos
+- **Design**: close to Apple Photos (owner's request, 2027-01-01). Sidebar, title with the period below it, round glass buttons, photos edge to edge without captions, an open photo in place of the grid. Do not add Photos buttons that have nothing behind them, or that would change files (favorite, rotate, delete)
+- **UI**: SwiftUI. Only the grid is AppKit (`NSCollectionView`), which copes with thousands of photos
+- **HEIC**: decoded directly with ImageIO, never converted to JPEG. First at the size of the view, in full size once magnified
+- **Reading ahead**: two photos in the direction of travel and one behind (`ViewerBox.show`). In the grid, one to four screens depending on speed (`GridController.scrolled`)
+- **Kana conversion**: save the result, do not compute it at every start
+- **Data taken over**: tags (`cache/tags.json`), covers (`covers.json`), chosen folder (`settings.json`). Copied once at the first start, along with the index and thumbnails
+- **Icon**: make 5 proposals with `/mczkzk:icon` and compare them with the present one at real size. Keep the present one if none is better. Keep its colors, which go with Photos. Its faults: 14 small tiles look cluttered in the Dock, and there seems to be a Y inside the M. First candidate: a bold M with fewer tiles
+
+Settled while making the prototype. The owner may still change them:
+
+- **Build**: Swift Package and `build-app.sh`, as in `~/github/page-reader`. xcodegen is not installed
+- **Oldest macOS**: 26, needed by `MKReverseGeocodingRequest`
+- **Bundle ID**: `io.github.mczkzk.media.dev` for development, `io.github.mczkzk.media` planned for daily use. The data folder has the same name. Media Viewer's is `com.mediaviewer.app`
+- **Thumbnails**: Media Viewer's are reused (300 px, named by the MD5 of the relative path). Missing ones are made by the app
+- **ffmpeg**: not needed for AVI. AVFoundation decoded every frame of all 6 AVI files in the library (Motion JPEG). No MKV file is in the library, so MKV is untested
+
+## Steps
+
+1. Done: prototype of the grid and the open photo
+2. Done: compared with Media Viewer, and better (below). Had it not been, the work was to stop and the owner to be asked
+3. **Next**: the rest of `SPEC.md`: scanning and choosing the folder, search with kana, tags, covers, folder view with subfolders, sort order, information panel, menus
+4. Replace Media Viewer when everything is there. Until then never delete `/Applications/Media Viewer.app`
+
+Still open: whether to make the repository public.
+
+## External disk
+
+The library is on an external SSD, and macOS asks for permission per app, telling apps apart by their signature. `build-app.sh` signs without a certificate, so every build counts as a new app and is asked about again when opened from the Finder. Started from the terminal, the terminal's permission counts and nothing is asked.
+The version for daily use should be signed with the Apple Development certificate, as `~/github/page-reader/install.sh` does.
+
+## Traps
+
+- The dates of Media Viewer's index are the camera's clock stored as if UTC. Scanned photos only have the date their file was made, so a date is shown only when its year matches the folder's (`Dates`)
+- `NSCollectionViewPrefetching` asks too late when scrolling fast: 3% to 51% of the photos were still gray. That is why the grid reads ahead itself
+- The flow layout keeps its old item size when only the width changes, so it is invalidated by hand (`GridController.widened`)
+- Pictures from `compare/look.sh` leave glass, the sidebar and video black. That is the way they are drawn, not a fault of the app
+
+## Measurements (2027-01-01)
+
+Apple M4, 24 GB, macOS 27.3, Xcode 27.3, Swift 6.4.4. Screen at 50 Hz, window 1600 x 1000.
+Library: 7,576 files (jpg/jpeg 5,223, heic 2,081, mp4/mov/m4v 257, png 9, avi 6) on an external SSD.
+
+`compare/run.sh 2`, before the Photos design. Ranges are over both rounds and both places in the library:
+
+| | Media | Media Viewer |
+|---|---|---|
+| Next photo, HEIC never opened before (median) | 10 to 11 ms | 209 to 250 ms |
+| Next photo, HEIC already converted (median) | same | 78 to 119 ms |
+| Next photo, JPEG (median) | 27 to 29 ms | 42 to 146 ms |
+| First photo opened, HEIC | 70 to 111 ms | 288 to 338 ms, converted 80 to 97 ms |
+| First photo opened, JPEG | 59 to 76 ms | 52 to 135 ms |
+| Jump until all photos are there (median) | 37 to 46 ms | 86 to 96 ms |
+| Scrolling at 2,000 and 8,000 px/s, late frames | 0 to 1 of 200 | 0 of 200 |
+| Scrolling at 30,000 px/s, late frames | 0 to 3 of 200 | 2 to 4 of 200 |
+
+With the Photos design, one round of Media alone: next photo 17 to 30 ms, jump 41 ms, late frames 0 to 1, no photo missing.
+
+- Scrolling is a draw at 50 Hz, since both keep up with the screen. A faster screen might tell them apart
+- Each photo was left open for 350 ms, so the next had time to be read ahead. Turning faster is not measured
+- Media Viewer was not measured as the installed app: its own screen code ran in a WKWebView with a Node server in place of the Rust one. Scrolling was driven by script, not by a hand
+- "Shown" means ready at the next frame, not seen on the glass
+
+Earlier numbers for Media Viewer and ImageIO:
+
+| | |
+|---|---|
+| HEIC to JPEG with sips | median 131 ms, longest 198 ms |
+| Converted JPEG shown in WKWebView, until decoded | median about 60 ms |
+| The same, shrunk to 3000 px | median 30 ms (original size 57 ms in that run) |
+| ImageIO, HEIC in full size | median 41 ms, longest 129 ms |
+| ImageIO, HEIC at 3000 px | median 39 ms, longest 42 ms |
+| HEIC given directly to WKWebView | median 920 to 960 ms, too slow to use |
+| Kana conversion at start (Node) | about 1 s |
+| One search, "tokyo" (Node) | about 21 ms |
+
+- 20 HEIC files were sampled. ImageIO was measured with `CGImageSourceCreateThumbnailAtIndex` (FromImageAlways, WithTransform, ShouldCacheImmediately), decoding only
+- sips ran first, so its numbers may include the first read from the SSD
+- Kana conversion was never measured in the real web view
+- Media Viewer's cache: 7,579 thumbnails (166 MB), 590 converted HEIC files (2.1 GB)
+
+## Where to look
+
+- Specification: `~/github/media-viewer/docs/SPEC.md`. Notes on its workings: `~/github/media-viewer/CLAUDE.md`
+- Earlier decisions: `~/github/media-viewer/.claude/tasks/*/plan.md` (all-years folder view, covers, zoom)
+- Swift to reuse: `~/github/media-viewer/src-tauri/helpers/` (`vision-tagger.swift`, `reverse-geocoder.swift`)
+- To be carried over: `src-tauri/src/label_dict.rs`, `geo_dict.rs`, `scanner.rs`, `public/js/kana-converter.js`
+- The owner's other Swift app, as a model for structure and building: `~/github/page-reader`
+- Media Viewer's data: `~/Library/Application Support/com.mediaviewer.app/`
