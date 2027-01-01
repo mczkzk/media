@@ -25,7 +25,7 @@ Never build while `compare/run.sh` runs: it would swap the app being measured.
 
 ## Decisions
 
-- **Repository**: `mczkzk/media`, private. media-viewer stays as it is, apart
+- **Repository**: `mczkzk/media`, public since 2027-01-01, under MIT. So no real folder or file names, and no numbers about the owner's library, here or in pull requests. media-viewer is archived on GitHub
 - **Name**: "Media", to sit naturally beside macOS's Photos
 - **Design**: close to Apple Photos (owner's request, 2027-01-01). Sidebar, title with the period below it, round glass buttons, photos edge to edge without captions, an open photo in place of the grid. Do not add Photos buttons that have nothing behind them, or that would change files (favorite, rotate, delete)
 - **UI**: SwiftUI. Only the grid is AppKit (`NSCollectionView`), which copes with thousands of photos
@@ -34,10 +34,10 @@ Never build while `compare/run.sh` runs: it would swap the app being measured.
 - **Search** (`SearchIndex`, `Japanese`): kanji are read with `CFStringTokenizer`, which Media Viewer could not do. The readings take about 1.5 s to work out and are kept in `readings.json`; building the index from them takes 0.1 to 0.2 s, in the background. Readings match only from the start of a word, as きょうと is also inside とうきょうと (東京都)
 - **Data taken over**: tags (`cache/tags.json`), covers (`covers.json`), chosen folder (`settings.json`). Copied once at the first start, along with the index and thumbnails
 - **Data layout**: `settings.json` and `covers.json` at the top, and `libraries/<MD5 of the media folder's path>/` with `index.json`, `tags.json`, `places.json`, `readings.json` and `thumbnails/`. Apart for each media folder, because two folders can hold different photos under the same relative path
-- **New files**: looked for at the start, on coming to the front, when a disk is mounted and with Cmd+R. Only new and changed files are opened (by size and date). Listing all 7,576 takes 0.07 s, reading them all 3 to 4 s
+- **New files**: looked for at the start, on coming to the front, when a disk is mounted and with Cmd+R. Only new and changed files are opened (by size and date). Listing thousands takes 0.07 s, reading them all 3 to 4 s
 - **Tags** (`Knowledge`, `Recognizer`): `tags.json` keeps Media Viewer's format. New and changed photos are looked at after each scan, newest first, about 0.5 s each. Results are saved every 40, so quitting loses little. "写真の中身を調べ直す…" goes through all of them, about an hour, and the old tags serve meanwhile
-- **Place names** (`PlaceNames`, `places.json`): asked of Apple in Japanese and English, so Media Viewer's `geo_dict.rs` is not needed. One question for all photos within about 100 m. Apple allows about 50 questions a minute, so the 1,008 places of the library take about 40 minutes, once. Media Viewer dropped a place for good when it was told to wait, and never read the place of a video
-- **Folders** (`Folder`, `FolderCards`): a folder shows all photos below it, with its subfolders as a row of cards above them, as only 6 folders have any. Cards and grid share one `Thumbnails`
+- **Place names** (`PlaceNames`, `places.json`): asked of Apple in Japanese and English, so Media Viewer's `geo_dict.rs` is not needed. One question for all photos within about 100 m. Apple allows about 50 questions a minute, which is about 25 places, so a large library takes a good while, once. Media Viewer dropped a place for good when it was told to wait, and never read the place of a video
+- **Folders** (`Folder`, `FolderCards`): a folder shows all photos below it, with its subfolders as a row of cards above them, as few folders have any. Cards and grid share one `Thumbnails`
 - **Covers**: `covers.json` keeps Media Viewer's format. They are chosen by hand, so a file that cannot be read is an error and never written over. A chosen photo that is gone gives way to the newest one
 - **Information panel** (`InfoPanel`): inside the open photo and not an `inspector`, which would change the width of the grid below each time. It follows the photo 150 ms later, as making the map held up each turn by about 20 ms
 - **Slow scrolling** (`GridController.moveOn`): moves by the same whole number of pixels at every frame, so the real speed differs a little with the screen (50 and not 60 points a second at 50 Hz). Uneven steps would tremble
@@ -52,16 +52,14 @@ Settled while making the prototype. The owner may still change them:
 - **Oldest macOS**: 26, needed by `MKReverseGeocodingRequest`
 - **Bundle ID**: `io.github.mczkzk.media.dev` for development, `io.github.mczkzk.media` for daily use. The data folder has the same name. Media Viewer's is `com.mediaviewer.app`
 - **Thumbnails**: Media Viewer's are reused (300 px, named by the MD5 of the relative path). Missing ones are made by the app
-- **ffmpeg**: not needed for AVI. AVFoundation decoded every frame of all 6 AVI files in the library (Motion JPEG). No MKV file is in the library, so MKV is untested
+- **ffmpeg**: not needed for AVI. AVFoundation decoded every frame of all AVI files in the library (Motion JPEG). No MKV file is in the library, so MKV is untested
 
 ## Steps
 
 1. Done: prototype of the grid and the open photo
 2. Done: compared with Media Viewer, and better (below). Had it not been, the work was to stop and the owner to be asked
-3. The rest of `SPEC.md`. Done: choosing the folder, scanning, search, tags, folder cards with subfolders, covers, information panel, sort order, clearing the cache. The old year index at the right edge is replaced by the years in the sidebar. the icon, `install.sh`. **Next**: the owner installs it and uses it for a while
+3. The rest of `SPEC.md`. Done: choosing the folder, scanning, search, tags, folder cards with subfolders, covers, information panel, sort order, clearing the cache. The old year index at the right edge is replaced by the years in the sidebar. Also the icon and `install.sh`. **Next**: the owner uses it for a while
 4. Replace Media Viewer when everything is there. Until then never delete `/Applications/Media Viewer.app`
-
-Still open: whether to make the repository public.
 
 ## External disk
 
@@ -78,13 +76,13 @@ The version for daily use (`./install.sh`, `/Applications/Media.app`) is signed 
 - A `Menu` in the toolbar keeps its first check mark when the choice changes, so it gets an `.id` of the choice
 - The button for slow scrolling is a double chevron, the usual sign for scrolling down. A play mark looked like a slide show of memories to the owner, a single arrow like a download. No menu arrow stands beside a symbol that has arrows itself, so the speeds are only in the View menu
 - `NSCollectionView.indexPathsForVisibleItems` also holds items above the visible area. Use `GridController.topPath` for the first one in sight
-- Against Media Viewer's index, 68 dates differ. Its dates there are when the file was made, although the files do hold the time they were taken. The bundled ffprobe was found without permission to run, which may be why for the videos
+- Against Media Viewer's index, some dates differ. Its dates there are when the file was made, although the files do hold the time they were taken. The bundled ffprobe was found without permission to run, which may be why for the videos
 - ImageIO leaves out Exif dates with milliseconds (Microsoft Pix), so `Scanner.rawTime` reads those as text
 
 ## Measurements (2027-01-01)
 
 Apple M4, 24 GB, macOS 27.3, Xcode 27.3, Swift 6.4.4. Screen at 50 Hz, window 1600 x 1000.
-Library: 7,576 files (jpg/jpeg 5,223, heic 2,081, mp4/mov/m4v 257, png 9, avi 6) on an external SSD.
+Library: several thousand files, mostly JPEG and HEIC with some videos, on an external SSD.
 
 `compare/run.sh 2`, before the Photos design. Ranges are over both rounds and both places in the library:
 
@@ -109,7 +107,7 @@ With the folder cards and the information panel: next photo 35 to 46 ms, the com
 - Media Viewer was not measured as the installed app: its own screen code ran in a WKWebView with a Node server in place of the Rust one. Scrolling was driven by script, not by a hand
 - "Shown" means ready at the next frame, not seen on the glass
 
-Search on the real library against Media Viewer's own code: 2 to 3 ms (Media Viewer about 21 ms). Of 27 words tried, "kodomo" finds 1,745 photos (Media Viewer 2), "umi" 688 (157), "tabemono" 608 (0), "kyoto" 493 (489). Photos lost: 1 each for four words and 18 for "umi", where the letters only met by chance, as in あかくみ.
+Search on the real library against Media Viewer's own code: 2 to 3 ms (Media Viewer about 21 ms). Of 27 words tried, words typed in Latin letters such as "kodomo", "umi" and "tabemono" find many times more, as kanji are read. The few photos lost were chance matches of letters, as umi in あかくみ.
 
 Earlier numbers for Media Viewer and ImageIO:
 
@@ -127,7 +125,7 @@ Earlier numbers for Media Viewer and ImageIO:
 - 20 HEIC files were sampled. ImageIO was measured with `CGImageSourceCreateThumbnailAtIndex` (FromImageAlways, WithTransform, ShouldCacheImmediately), decoding only
 - sips ran first, so its numbers may include the first read from the SSD
 - Kana conversion was never measured in the real web view
-- Media Viewer's cache: 7,579 thumbnails (166 MB), 590 converted HEIC files (2.1 GB)
+- Media Viewer's cache of converted HEIC files is large, about 3.6 MB for each
 
 ## Where to look
 

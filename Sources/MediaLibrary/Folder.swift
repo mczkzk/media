@@ -2,7 +2,7 @@ import Foundation
 
 /// A folder below a year, shown as a card with one of its photos.
 public struct Folder: Identifiable, Sendable, Equatable {
-    /// From the media folder, as "2013/2013-05-14_RTW/Canada".
+    /// From the media folder, as "2024/20240401_Trip/Day1".
     public let path: String
     public let name: String
     public let year: String

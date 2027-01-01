@@ -58,3 +58,7 @@ compare/run.sh 2            # speed against Media Viewer, about 2 minutes a roun
 Two see-through mountains and the sun, the usual sign for a picture. The source is [`Resources/icon.svg`](Resources/icon.svg).
 
 Decisions and measurements are in [CLAUDE.md](CLAUDE.md).
+
+## License
+
+[MIT](LICENSE)
