@@ -28,6 +28,8 @@ final class Thumbnails {
 
     func forget(_ path: String) { images.removeObject(forKey: path as NSString) }
 
+    func forgetAll() { images.removeAllObjects() }
+
     func ready(_ item: MediaItem) -> CGImage? { images.object(forKey: item.path as NSString) }
 
     func read(_ item: MediaItem, for receiver: AnyObject, then done: @escaping (CGImage?) -> Void) {

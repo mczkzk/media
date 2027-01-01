@@ -19,16 +19,16 @@ public struct Folder: Identifiable, Sendable, Equatable {
     }
 
     /// The first of the photos is the cover, unless another one has been chosen and is still there.
-    public static func all(in items: [MediaItem], covers: [String: String]) -> [Folder] {
-        folders(in: items.map { ($0, $0.path.split(separator: "/")) }, depth: 2, covers: covers)
+    public static func all(in items: [MediaItem], covers: [String: String], oldestFirst: Bool = false) -> [Folder] {
+        folders(in: items.map { ($0, $0.path.split(separator: "/")) }, depth: 2, covers: covers, order: oldestFirst ? .orderedAscending : .orderedDescending)
     }
 
-    private static func folders(in items: [(item: MediaItem, parts: [Substring])], depth: Int, covers: [String: String]) -> [Folder] {
-        // Names begin with a date, so the newest comes first here too.
+    private static func folders(in items: [(item: MediaItem, parts: [Substring])], depth: Int, covers: [String: String], order: ComparisonResult) -> [Folder] {
+        // Names begin with a date, so this is the order of the photos too.
         Dictionary(grouping: items.filter { $0.parts.count > depth }) { $0.parts[..<depth].joined(separator: "/") }.map { path, held in
             let chosen = covers[path].flatMap { cover in held.first { $0.item.path == cover } }
             return Folder(path: path, name: String(held[0].parts[depth - 1]), year: String(held[0].parts[0]), count: held.count,
-                          cover: (chosen ?? held[0]).item, children: folders(in: held, depth: depth + 1, covers: covers))
-        }.sorted { $0.path.localizedStandardCompare($1.path) == .orderedDescending }
+                          cover: (chosen ?? held[0]).item, children: folders(in: held, depth: depth + 1, covers: covers, order: order))
+        }.sorted { $0.path.localizedStandardCompare($1.path) == order }
     }
 }

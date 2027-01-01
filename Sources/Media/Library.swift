@@ -81,6 +81,7 @@ final class Library {
     var opened: Int?
     /// Whether the information panel is beside the open photo.
     var showsInfo = false
+    private(set) var oldestFirst = false
     private var covers: [String: String] = [:]
     @ObservationIgnored private(set) var lastFolder: String?
     @ObservationIgnored private(set) var thumbnails: Thumbnails?
@@ -148,6 +149,7 @@ final class Library {
         self.knowledge = knowledge
         // Without them the folders still show their first photo.
         covers = (try? data.covers(of: folder)) ?? [:]
+        oldestFirst = (try? data.oldestFirst()) ?? false
         lastFolder = nil
         thumbnails = Thumbnails(media: folder, files: files)
         media = folder
@@ -158,10 +160,11 @@ final class Library {
         rescan()
     }
 
-    func rescan() {
+    /// Reads the files that are new, or all of them.
+    func rescan(all: Bool = false) {
         guard let media, let files, !isScanning else { return }
         isScanning = true
-        let known = found
+        let known = all ? found.map(\.unread) : found
         scan = Task {
             do {
                 let (new, changed) = try await Self.look(in: media, known: known, files: files) { done, count in
@@ -204,15 +207,42 @@ final class Library {
     private func show(_ new: [MediaItem], changed: Set<String>) {
         found = new
         for path in changed { thumbnails?.forget(path) }
-        everything = MediaLibrary.sections(of: new)
-        makeFolders()
+        putInOrder()
         if !new.contains(where: place.holds) { place = .all }
         refresh()
         makeIndex()
     }
 
+    private func putInOrder() {
+        everything = MediaLibrary.sections(of: found, oldestFirst: oldestFirst)
+        makeFolders()
+    }
+
     private func makeFolders() {
-        years = everything.map { Year(year: $0.year, folders: Folder.all(in: $0.items, covers: covers)) }
+        years = everything.map { Year(year: $0.year, folders: Folder.all(in: $0.items, covers: covers, oldestFirst: oldestFirst)) }
+    }
+
+    func sort(oldestFirst new: Bool) {
+        guard new != oldestFirst else { return }
+        oldestFirst = new
+        // If it cannot be saved, the next start only begins with the other order.
+        try? data.setOldestFirst(new)
+        putInOrder()
+        refresh()
+    }
+
+    /// Makes the thumbnails anew and reads every file once more. What takes long to learn or was chosen by hand stays.
+    func clearCache() {
+        guard let media, let files, !isScanning else { return }
+        do {
+            // Without the disk there would be nothing to make them from.
+            _ = try FileManager.default.contentsOfDirectory(atPath: media.path)
+            try files.forgetThumbnails()
+            thumbnails?.forgetAll()
+            rescan(all: true)
+        } catch {
+            NSAlert(error: error).runModal()
+        }
     }
 
     /// The folders within the one that is shown.
@@ -299,7 +329,7 @@ final class Library {
         }
         while true {
             // The newest first, as those are looked for first.
-            let items = await left(everything.flatMap(\.items))
+            let items = await left(oldestFirst ? everything.flatMap(\.items).reversed() : everything.flatMap(\.items))
             try Task.checkCancellation()
             guard !items.isEmpty else { return try await keep() }
             activity = "\(name) \(done) / \(done + items.count)"
@@ -347,8 +377,7 @@ final class Library {
             return held.isEmpty ? nil : YearSection(year: section.year, items: held)
         }
         items = sections.flatMap(\.items)
-        // The newest comes first.
-        let days = [items.last, items.first].compactMap { $0 }.map(Dates.day)
+        let days = (oldestFirst ? [items.first, items.last] : [items.last, items.first]).compactMap { $0 }.map(Dates.day)
         // Of a day and only its year, the day says it all.
         let whole = days.max { $0.count < $1.count } ?? ""
         period = days.allSatisfy(whole.hasPrefix) ? whole : days.joined(separator: " – ")

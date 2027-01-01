@@ -30,6 +30,9 @@ public struct MediaItem: Codable, Equatable, Sendable {
         self.latitude = latitude
         self.longitude = longitude
     }
+
+    /// Without what the scanner goes by, so that it opens the file once more.
+    public var unread: MediaItem { MediaItem(path: path, year: year, event: event, filename: filename, type: type, mtime: mtime) }
 }
 
 public struct YearSection: Sendable {
@@ -42,13 +45,14 @@ public struct YearSection: Sendable {
     }
 }
 
-/// Newest year first, and newest first within a year. Files taken at the same moment keep their order.
-public func sections(of items: [MediaItem]) -> [YearSection] {
+/// Newest year first, and newest first within a year, or both the other way round. Files taken at the same moment keep their order.
+public func sections(of items: [MediaItem], oldestFirst: Bool = false) -> [YearSection] {
     Dictionary(grouping: items, by: \.year)
-        .sorted { $0.key > $1.key }
+        .sorted { oldestFirst ? $0.key < $1.key : $0.key > $1.key }
         .map { year, items in
             let sorted = items.enumerated().sorted { a, b in
-                a.element.mtime != b.element.mtime ? a.element.mtime > b.element.mtime : a.offset < b.offset
+                guard a.element.mtime != b.element.mtime else { return a.offset < b.offset }
+                return oldestFirst ? a.element.mtime < b.element.mtime : a.element.mtime > b.element.mtime
             }
             return YearSection(year: year, items: sorted.map(\.element))
         }

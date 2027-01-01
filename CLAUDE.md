@@ -40,6 +40,7 @@ Never build while `compare/run.sh` runs: it would swap the app being measured.
 - **Folders** (`Folder`, `FolderCards`): a folder shows all photos below it, with its subfolders as a row of cards above them, as only 6 folders have any. Cards and grid share one `Thumbnails`
 - **Covers**: `covers.json` keeps Media Viewer's format. They are chosen by hand, so a file that cannot be read is an error and never written over. A chosen photo that is gone gives way to the newest one
 - **Information panel** (`InfoPanel`): inside the open photo and not an `inspector`, which would change the width of the grid below each time. It follows the photo 150 ms later, as making the map held up each turn by about 20 ms
+- **Clearing the cache** deletes only the thumbnails and reads all files again. Tags, place names and covers stay, as they take long or were chosen by hand. It refuses when the disk is not there
 - **Index version**: raise `Index.current` in `DataFolder.swift` when the scanner learns to read more from a file. Everything is then read once more, in 3 to 4 s
 - **A folder that cannot be read stops the whole scan**, and the old index stays. Otherwise a disconnected disk or a refused permission would look like deleted photos
 - **Icon**: make 5 proposals with `/mczkzk:icon` and compare them with the present one at real size. Keep the present one if none is better. Keep its colors, which go with Photos. Its faults: 14 small tiles look cluttered in the Dock, and there seems to be a Y inside the M. First candidate: a bold M with fewer tiles
@@ -56,7 +57,7 @@ Settled while making the prototype. The owner may still change them:
 
 1. Done: prototype of the grid and the open photo
 2. Done: compared with Media Viewer, and better (below). Had it not been, the work was to stop and the owner to be asked
-3. The rest of `SPEC.md`. Done: choosing the folder, scanning, search, tags, folder cards with subfolders, covers, information panel. **Next**: sort order, menus (clearing the cache)
+3. The rest of `SPEC.md`. Done: choosing the folder, scanning, search, tags, folder cards with subfolders, covers, information panel, sort order, clearing the cache. The old year index at the right edge is replaced by the years in the sidebar. **Next**: the icon, then a signed version for daily use
 4. Replace Media Viewer when everything is there. Until then never delete `/Applications/Media Viewer.app`
 
 Still open: whether to make the repository public.
@@ -99,6 +100,7 @@ With the Photos design, one round of Media alone: next photo 17 to 30 ms, jump 4
 
 With the folder cards and the information panel: next photo 35 to 46 ms, the commit before 35 to 41 ms in the same minutes, so the Mac was slower than in the runs above and not the app. Compare only numbers taken one right after the other.
 
+- Right after clearing the cache a jump takes about 0.6 s until all photos are there, and fast scrolling shows mostly gray places, without stuttering. About 2,500 thumbnails were made in the half minute of that run
 - Scrolling is a draw at 50 Hz, since both keep up with the screen. A faster screen might tell them apart
 - Each photo was left open for 350 ms, so the next had time to be read ahead. Turning faster is not measured
 - Media Viewer was not measured as the installed app: its own screen code ran in a WKWebView with a Node server in place of the Rust one. Scrolling was driven by script, not by a hand

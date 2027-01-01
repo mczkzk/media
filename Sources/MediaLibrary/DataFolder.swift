@@ -13,7 +13,11 @@ public struct DataFolder: Sendable {
 
     public init(bundleID: String) { url = .applicationSupportDirectory.appending(path: bundleID) }
 
-    private struct Settings: Codable { let mediaBasePath: String }
+    private struct Settings: Codable {
+        var mediaBasePath: String
+        /// Missing in a file from Media Viewer.
+        var oldestFirst: Bool?
+    }
 
     var settings: URL { url.appending(path: "settings.json") }
 
@@ -22,16 +26,31 @@ public struct DataFolder: Sendable {
         LibraryFolder(url: url.appending(path: "libraries/" + md5(media.path)))
     }
 
+    private func savedSettings() throws -> Settings? {
+        guard FileManager.default.fileExists(atPath: settings.path) else { return nil }
+        return try JSONDecoder().decode(Settings.self, from: Data(contentsOf: settings))
+    }
+
     /// Nil until a folder has been chosen.
     public func mediaFolder() throws -> URL? {
-        guard FileManager.default.fileExists(atPath: settings.path) else { return nil }
-        let settings = try JSONDecoder().decode(Settings.self, from: Data(contentsOf: settings))
-        return URL(filePath: settings.mediaBasePath, directoryHint: .isDirectory)
+        try savedSettings().map { URL(filePath: $0.mediaBasePath, directoryHint: .isDirectory) }
+    }
+
+    public func oldestFirst() throws -> Bool { try savedSettings()?.oldestFirst ?? false }
+
+    /// Does nothing before a folder has been chosen, as there is nothing to put in order then.
+    public func setOldestFirst(_ isOldestFirst: Bool) throws {
+        guard var new = try savedSettings() else { return }
+        new.oldestFirst = isOldestFirst
+        try JSONEncoder().encode(new).write(to: settings, options: .atomic)
     }
 
     public func setMediaFolder(_ media: URL) throws {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        try JSONEncoder().encode(Settings(mediaBasePath: media.path)).write(to: settings, options: .atomic)
+        // Settings that cannot be read are replaced, or no folder could ever be chosen again.
+        var new = (try? savedSettings()) ?? Settings(mediaBasePath: media.path)
+        new.mediaBasePath = media.path
+        try JSONEncoder().encode(new).write(to: settings, options: .atomic)
     }
 
     private var covers: URL { url.appending(path: "covers.json") }
@@ -95,9 +114,7 @@ public struct LibraryFolder: Sendable {
         let data = try Data(contentsOf: index)
         if let index = try? JSONDecoder().decode(Index.self, from: data), index.version == Index.current { return index.items }
         // From Media Viewer or an earlier version. Without the size the scanner takes each file for unread.
-        return try JSONDecoder().decode([MediaItem].self, from: data).map {
-            MediaItem(path: $0.path, year: $0.year, event: $0.event, filename: $0.filename, type: $0.type, mtime: $0.mtime)
-        }
+        return try JSONDecoder().decode([MediaItem].self, from: data).map(\.unread)
     }
 
     public func save(_ items: [MediaItem]) throws {
@@ -117,6 +134,13 @@ public struct LibraryFolder: Sendable {
 
     /// Named as Media Viewer names them, so that its thumbnails can be used.
     public func thumbnail(of path: String) -> URL { thumbnails.appending(path: md5(path) + ".jpg") }
+
+    /// They are made again when they are next shown. Only the thumbnails: tags and place names take long to learn.
+    public func forgetThumbnails() throws {
+        for file in try FileManager.default.contentsOfDirectory(at: thumbnails, includingPropertiesForKeys: nil) where file.pathExtension == "jpg" {
+            try FileManager.default.removeItem(at: file)
+        }
+    }
 
     /// For a photo that has been changed since, so that a new one is made.
     public func forgetThumbnail(of path: String) { try? FileManager.default.removeItem(at: thumbnail(of: path)) }

@@ -65,6 +65,23 @@ enum FolderCheck {
         await settle(library)
         library.go(to: .folder("2024/trip"))
 
+        let newest = library.items.first?.path
+        library.opened = 5
+        let open = library.items[5].path
+        library.sort(oldestFirst: true)
+        expect(library.items.last?.path == newest && library.opened.map { library.items[$0].path } == open, "puts the oldest first, and keeps the open photo open")
+        library.sort(oldestFirst: false)
+        library.opened = nil
+
+        try? await Task.sleep(for: .milliseconds(500))
+        let made = library.files.map { $0.thumbnail(of: "2024/trip/399.jpg") }, tags = await library.about(library.items[0]).tags
+        func number(_ url: URL?) -> Int? { url.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.systemFileNumber] as? Int } }
+        let old = number(made)
+        library.clearCache()
+        await settle(library)
+        expect(old != nil && number(made) != nil && number(made) != old && cell("2024/trip/399.jpg")?.hasPicture == true, "makes the thumbnails again after clearing the cache")
+        expect(await library.about(library.items[0]).tags == tags && library.items.count == 400, "and keeps the photos and tags")
+
         let away = root.appending(path: "away")
         try? FileManager.default.moveItem(at: one, to: away)
         await settle(library)

@@ -20,12 +20,15 @@ struct MediaApp: App {
                 Button("フォルダを選択…") { chooseFolder(for: library) }.keyboardShortcut("o")
                 Button("新しいファイルを確認") { library.rescan() }.keyboardShortcut("r").disabled(library.media == nil || library.isScanning)
                 Divider()
+                Button("キャッシュを消去…") { clearCache(library) }.disabled(!library.hasPhotos || library.isScanning)
                 Button("写真の中身を調べ直す…") { learnAgain(library) }.disabled(!library.hasPhotos)
             }
             CommandGroup(after: .textEditing) {
                 Button("検索") { library.isSearching = true }.keyboardShortcut("f").disabled(!library.hasPhotos)
             }
             CommandGroup(before: .sidebar) {
+                OrderPicker(library: library).disabled(!library.hasPhotos)
+                Divider()
                 Button("拡大") { library.resize(by: 1) }.keyboardShortcut("+").disabled(!library.canResize(by: 1))
                 Button("縮小") { library.resize(by: -1) }.keyboardShortcut("-").disabled(!library.canResize(by: -1))
                 Divider()
@@ -46,6 +49,29 @@ private func chooseFolder(for library: Library) {
     panel.directoryURL = library.media
     guard panel.runModal() == .OK, let folder = panel.url else { return }
     Task { await library.choose(folder) }
+}
+
+@MainActor
+private func clearCache(_ library: Library) {
+    let alert = NSAlert()
+    alert.messageText = "キャッシュを消去しますか？"
+    alert.informativeText = "サムネイルを消し、すべてのファイルの日時などを読み直します。サムネイルは次に表示するときに作り直すので、しばらくは表示が遅くなります。元の写真、タグ、地名、フォルダのカバーは消えません。"
+    alert.addButton(withTitle: "消去")
+    alert.addButton(withTitle: "キャンセル")
+    if alert.runModal() == .alertFirstButtonReturn { library.clearCache() }
+}
+
+/// The same choice in the menu bar and the toolbar.
+private struct OrderPicker: View {
+    let library: Library
+
+    var body: some View {
+        Picker("並び順", selection: Binding(get: { library.oldestFirst }, set: { library.sort(oldestFirst: $0) })) {
+            Text("新しい順").tag(false)
+            Text("古い順").tag(true)
+        }
+        .pickerStyle(.inline)
+    }
 }
 
 @MainActor
@@ -137,15 +163,20 @@ struct MainView: View {
                 CoverButton(library: library)
                 Button("情報", systemImage: library.showsInfo ? "info.circle.fill" : "info.circle") { library.showsInfo.toggle() }.help("情報")
             }
-        } else if !showsCards {
+        } else {
             if case .folder = library.place {
                 ToolbarItem(placement: .navigation) {
                     Button("上のフォルダに戻る", systemImage: "chevron.left") { library.goUp() }.help("上のフォルダに戻る")
                 }
             }
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button("縮小", systemImage: "minus") { library.resize(by: -1) }.help("写真を小さく").disabled(!library.canResize(by: -1))
-                Button("拡大", systemImage: "plus") { library.resize(by: 1) }.help("写真を大きく").disabled(!library.canResize(by: 1))
+            if !showsCards {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button("縮小", systemImage: "minus") { library.resize(by: -1) }.help("写真を小さく").disabled(!library.canResize(by: -1))
+                    Button("拡大", systemImage: "plus") { library.resize(by: 1) }.help("写真を大きく").disabled(!library.canResize(by: 1))
+                }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Menu("並び順", systemImage: "arrow.up.arrow.down") { OrderPicker(library: library) }.help("並び順").disabled(!library.hasPhotos)
             }
         }
     }

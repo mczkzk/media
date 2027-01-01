@@ -230,3 +230,21 @@ private func write(_ paths: [String], in root: URL) throws {
     #expect(PhotoInfo.camera(make: "Apple", model: "iPhone 15") == "Apple iPhone 15")
     #expect(PhotoInfo.camera(make: " ", model: nil) == nil)
 }
+
+@Test func oldestFirstIsTheOtherWayRound() throws {
+    let items = [item("2024/a/1", 5), item("2025/a/1", 1), item("2025/b/2", 9), item("2025/a/3", 1)]
+    let found = sections(of: items, oldestFirst: true)
+    #expect(found.flatMap(\.items).map(\.path) == ["2024/a/1", "2025/a/1", "2025/a/3", "2025/b/2"])
+    #expect(Folder.all(in: found[1].items, covers: [:], oldestFirst: true).map(\.path) == ["2025/a", "2025/b"])
+}
+
+@Test func theOrderIsKeptWhenAnotherFolderIsChosen() throws {
+    let data = DataFolder(url: try temporaryFolder())
+    try data.setOldestFirst(true)
+    #expect(try data.mediaFolder() == nil)
+    try data.setMediaFolder(URL(filePath: "/one"))
+    #expect(try data.oldestFirst() == false)
+    try data.setOldestFirst(true)
+    try data.setMediaFolder(URL(filePath: "/two"))
+    #expect(try data.oldestFirst() && data.mediaFolder()?.path == "/two")
+}

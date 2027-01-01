@@ -46,6 +46,7 @@ final class GridController: NSObject, NSCollectionViewDataSource, NSCollectionVi
     private let layout = GridLayout()
     private var place = Place.all
     private var query = ""
+    private var oldestFirst = false
     private var revision = -1
     private var sections: [YearSection] = []
     private var ahead: Set<IndexPath> = []
@@ -78,10 +79,11 @@ final class GridController: NSObject, NSCollectionViewDataSource, NSCollectionVi
         for path in ahead { thumbnails.stopPreparing(item(at: path)) }
         ahead = []
         // New files in the same place must not move the photos someone is looking at.
-        let isSamePlace = library.place == place && library.query == query
+        let isSamePlace = library.place == place && library.query == query && library.oldestFirst == oldestFirst
         let top = isSamePlace && scrollView.contentView.bounds.minY > 0 ? topPath.map(item(at:)) : nil
         place = library.place
         query = library.query
+        oldestFirst = library.oldestFirst
         sections = library.sections
         collectionView.reloadData()
         collectionView.layoutSubtreeIfNeeded()
