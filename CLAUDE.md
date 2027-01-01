@@ -133,7 +133,7 @@ Earlier numbers for Media Viewer and ImageIO:
 
 ## Where to look
 
-- Specification: `~/github/media-viewer/docs/SPEC.md`. Notes on its workings: `~/github/media-viewer/CLAUDE.md`
+- Specification: `~/github/media-viewer/docs/SPEC.md`. It is not complete (showing a file in the Finder was missing), so check the code too. Notes on its workings: `~/github/media-viewer/CLAUDE.md`
 - Earlier decisions: `~/github/media-viewer/.claude/tasks/*/plan.md` (all-years folder view, covers, zoom)
 - Already carried over: the helpers, `label_dict.rs` (now `LabelNames.swift`), `scanner.rs`, `kana-converter.js`
 - The owner's other Swift app, as a model for structure and building: `~/github/page-reader`

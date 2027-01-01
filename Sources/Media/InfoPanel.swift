@@ -16,7 +16,13 @@ struct InfoPanel: View {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(Dates.moment(item)).font(.headline)
-                    Text(item.filename).textSelection(.enabled)
+                    HStack(spacing: 6) {
+                        Text(item.filename).textSelection(.enabled)
+                        Button("Finder で表示", systemImage: "arrow.up.forward.square") {
+                            NSWorkspace.shared.activateFileViewerSelecting([media.appending(path: item.path)])
+                        }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless).help("Finder で表示")
+                    }
                     if let folder = Folder.path(of: item) { Text(folder).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
                 }
                 if !camera.isEmpty { group(camera) }
