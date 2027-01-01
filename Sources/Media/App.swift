@@ -191,10 +191,10 @@ struct MainView: View {
                 }
                 // Without these the system puts all of them into one capsule, as if they belonged together.
                 ToolbarSpacer(.fixed, placement: .primaryAction)
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Button("縮小", systemImage: "minus") { library.resize(by: -1) }.help("写真を小さく").disabled(!library.canResize(by: -1))
-                    Button("拡大", systemImage: "plus") { library.resize(by: 1) }.help("写真を大きく").disabled(!library.canResize(by: 1))
-                }
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button("縮小", systemImage: "minus") { library.resize(by: -1) }.help("小さく表示").disabled(!library.canResize(by: -1))
+                Button("拡大", systemImage: "plus") { library.resize(by: 1) }.help("大きく表示").disabled(!library.canResize(by: 1))
             }
             ToolbarSpacer(.fixed, placement: .primaryAction)
             ToolbarItem(placement: .primaryAction) {

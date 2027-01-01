@@ -21,7 +21,7 @@ A native macOS viewer for local photo and video libraries, laid out like Apple's
 - **Slow scrolling** - The space key or the double arrow button lets the grid move down by itself, at one of three speeds from the View menu. It rests while a photo is open, and the screen stays on meanwhile
 - **Order** - Newest or oldest first, from the toolbar or the View menu. Kept for the next start
 - **Information** - Camera, settings, size, map, place and tags beside the open photo (Cmd+I). Click a tag to search for it
-- **Photo sizes** - Cmd++ and Cmd+-, or the buttons at the top right
+- **Sizes** - photos and folder cards together, with Cmd++ and Cmd+-, or the buttons at the top right
 - **Opening** - Click a photo. Left and right arrows go to the next one, Esc goes back. Wheel, pinch or double click magnifies up to 8 times, dragging moves it
 - **Formats** - HEIC is shown directly, without making a JPEG first. Videos play in the same place
 

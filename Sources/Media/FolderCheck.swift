@@ -38,6 +38,23 @@ enum FolderCheck {
         let row = library.items.firstIndex { $0.path == top() }.map { library.items[$0..<min($0 + 12, library.items.count)].map(\.path) } ?? []
         expect(before.map(row.contains) == true, "also when they are made larger")
 
+        let size = grid.window?.contentLayoutRect.size ?? .zero, scale = grid.window?.backingScaleFactor ?? 1
+        func widest() -> (place: CGFloat, picture: Int) {
+            let cell = grid.visibleItems().first { $0.view.visibleRect.height > 50 } as? ThumbnailCell
+            let contents = cell?.view.layer?.contents
+            return ((cell?.view.bounds.width ?? 0) * scale, contents.map { CFGetTypeID($0 as CFTypeRef) == CGImage.typeID ? ($0 as! CGImage).width : 0 } ?? 0)
+        }
+        while library.canResize(by: 1) { library.resize(by: 1) }
+        for wider in stride(from: CGFloat(0), to: 400, by: 20) where widest().place <= 300 {
+            grid.window?.setContentSize(NSSize(width: size.width + wider, height: size.height))
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        try? await Task.sleep(for: .milliseconds(800))
+        expect(widest().place > 300 && widest().picture >= 600, "reads a finer picture for a large place: \(widest())")
+        while library.side > 200 { library.resize(by: -1) }
+        grid.window?.setContentSize(size)
+        try? await Task.sleep(for: .milliseconds(300))
+
         library.opened = library.items.firstIndex { $0.path == "2024/trip/200.jpg" }
         try? await Task.sleep(for: .milliseconds(500))
         try? FileManager.default.removeItem(at: one.appending(path: "2025/new/3.jpg"))

@@ -1,5 +1,6 @@
 import AppKit
 import MediaLibrary
+import os
 
 /// Reads thumbnails away from the main thread, and keeps the latest ones in memory.
 @MainActor
@@ -16,6 +17,8 @@ final class Thumbnails {
     private let files: LibraryFolder
     private let images = NSCache<NSString, CGImage>()
     private let queue = OperationQueue()
+    private let fine = NSCache<NSString, CGImage>()
+    private let fineQueue = OperationQueue()
     private var jobs: [String: Job] = [:]
 
     init(media: URL, files: LibraryFolder) {
@@ -24,13 +27,48 @@ final class Thumbnails {
         images.totalCostLimit = 500 << 20
         queue.maxConcurrentOperationCount = ProcessInfo.processInfo.activeProcessorCount
         queue.qualityOfService = .userInitiated
+        fine.totalCostLimit = 200 << 20
+        // Leaves room for the thumbnails, without which a place stays gray.
+        fineQueue.maxConcurrentOperationCount = 4
+        fineQueue.qualityOfService = .utility
     }
 
     func forget(_ path: String) { images.removeObject(forKey: path as NSString) }
 
-    func forgetAll() { images.removeAllObjects() }
+    func forgetAll() {
+        images.removeAllObjects()
+        fine.removeAllObjects()
+    }
 
     func ready(_ item: MediaItem) -> CGImage? { images.object(forKey: item.path as NSString) }
+
+    /// The side to read for a place this wide in pixels, or nil where the thumbnail is enough. Only two, so that few are read twice.
+    private func fineSide(for width: CGFloat) -> Int? { width <= CGFloat(Decoding.thumbnailSide) ? nil : width <= 600 ? 600 : 900 }
+
+    /// With the date of the file, as a changed photo needs a new one.
+    private func fineKey(_ item: MediaItem, _ side: Int) -> NSString { "\(side) \(item.modified ?? 0) \(item.path)" as NSString }
+
+    func readyFine(_ item: MediaItem, width: CGFloat) -> CGImage? { fineSide(for: width).flatMap { fine.object(forKey: fineKey(item, $0)) } }
+
+    /// Read from the photo itself when its thumbnail would look blurred. Takes longer, so it waits until the photo stays in sight.
+    func fine(_ item: MediaItem, width: CGFloat) async -> CGImage? {
+        guard let side = fineSide(for: width) else { return nil }
+        if let image = readyFine(item, width: width) { return image }
+        try? await Task.sleep(for: .milliseconds(150))
+        guard !Task.isCancelled else { return nil }
+        let isUnwanted = OSAllocatedUnfairLock(initialState: false)
+        let image = await withTaskCancellationHandler {
+            await withCheckedContinuation { waiting in
+                fineQueue.addOperation { [media] in
+                    waiting.resume(returning: isUnwanted.withLock { $0 } ? nil : Decoding.square(of: item, in: media, side: side))
+                }
+            }
+        } onCancel: {
+            isUnwanted.withLock { $0 = true }
+        }
+        if let image { fine.setObject(image, forKey: fineKey(item, side), cost: image.bytesPerRow * image.height) }
+        return Task.isCancelled ? nil : image
+    }
 
     func read(_ item: MediaItem, for receiver: AnyObject, then done: @escaping (CGImage?) -> Void) {
         let job = job(for: item)

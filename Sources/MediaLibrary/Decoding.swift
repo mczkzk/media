@@ -9,6 +9,9 @@ public struct Photo: @unchecked Sendable {
 }
 
 public enum Decoding {
+    /// In pixels. The same as Media Viewer's, whose thumbnails are used.
+    public static let thumbnailSide = 300
+
     /// Reads a photo of any format macOS knows, HEIC included, no larger than `longestSide` pixels.
     /// Without a limit it comes in its original size.
     public static func photo(at url: URL, longestSide: Int? = nil) -> Photo? {
@@ -35,12 +38,19 @@ public enum Decoding {
         if let photo = photo(at: saved) { return photo.image }
         let original = media.appending(path: item.path)
         let whole = item.type == .image ? photo(at: original, longestSide: 800)?.image : frame(of: original)
-        guard let whole, let square = squared(whole, side: 300) else { return nil }
+        guard let whole, let square = squared(whole, side: thumbnailSide) else { return nil }
         if let file = CGImageDestinationCreateWithURL(saved as CFURL, UTType.jpeg.identifier as CFString, 1, nil) {
             CGImageDestinationAddImage(file, square, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
             CGImageDestinationFinalize(file)
         }
         return square
+    }
+
+    /// Cut like the thumbnail, but finer, for when it is shown larger than that. Not saved.
+    public static func square(of item: MediaItem, in media: URL, side: Int) -> CGImage? {
+        let original = media.appending(path: item.path)
+        let whole = item.type == .image ? photo(at: original, longestSide: side * 2)?.image : frame(of: original, longestSide: CGFloat(side * 2))
+        return whole.flatMap { squared($0, side: side) }
     }
 
     /// Large enough to read small writing in it. Of a video, the frame that is also its thumbnail.

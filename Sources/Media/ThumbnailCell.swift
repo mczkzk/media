@@ -7,6 +7,8 @@ final class ThumbnailCell: NSCollectionViewItem {
     var choices: () -> NSMenu? = { nil }
     private(set) var shown: MediaItem?
     private weak var thumbnails: Thumbnails?
+    private var refining: Task<Void, Never>?
+    private var isFine = false
     private var picture: ThumbnailView { view as! ThumbnailView }
 
     /// For measuring: whether the photo itself is there, and not only its gray place.
@@ -16,6 +18,7 @@ final class ThumbnailCell: NSCollectionViewItem {
         let view = ThumbnailView()
         view.open = { [weak self] in self?.open() }
         view.choices = { [weak self] in self?.choices() }
+        view.resized = { [weak self] in self?.refine() }
         self.view = view
     }
 
@@ -25,11 +28,30 @@ final class ThumbnailCell: NSCollectionViewItem {
         self.thumbnails = thumbnails
         let ready = thumbnails.ready(item)
         picture.show(item, image: ready)
+        refine()
         guard ready == nil else { return }
         thumbnails.read(item, for: self) { [weak self] image in
             guard let self, shown?.path == item.path else { return }
-            picture.put(image)
+            if !isFine { picture.put(image) }
         }
+    }
+
+    /// Puts a finer picture in place of the thumbnail where that would look blurred.
+    private func refine() {
+        refining?.cancel()
+        refining = nil
+        guard let item = shown, let thumbnails else { return }
+        let width = picture.bounds.width * (picture.window?.backingScaleFactor ?? 2)
+        if let image = thumbnails.readyFine(item, width: width) { return put(fine: image) }
+        refining = Task { [weak self] in
+            guard let image = await thumbnails.fine(item, width: width), let self, shown == item, !Task.isCancelled else { return }
+            put(fine: image)
+        }
+    }
+
+    private func put(fine image: CGImage) {
+        isFine = true
+        picture.put(image)
     }
 
     override func prepareForReuse() {
@@ -40,6 +62,9 @@ final class ThumbnailCell: NSCollectionViewItem {
 
     private func stopReading() {
         if let shown { thumbnails?.stop(shown, for: self) }
+        refining?.cancel()
+        refining = nil
+        isFine = false
         shown = nil
     }
 }
@@ -48,6 +73,8 @@ final class ThumbnailCell: NSCollectionViewItem {
 final class ThumbnailView: NSView {
     var open: () -> Void = {}
     var choices: () -> NSMenu? = { nil }
+    var resized: () -> Void = {}
+    private var width: CGFloat = 0
     private let videoMark = CALayer()
     private static let play = NSImage(systemSymbolName: "video.fill", accessibilityDescription: nil)?
         .withSymbolConfiguration(.init(pointSize: 13, weight: .regular).applying(.init(paletteColors: [.white])))
@@ -83,6 +110,10 @@ final class ThumbnailView: NSView {
 
     override func layout() {
         super.layout()
+        if bounds.width != width {
+            width = bounds.width
+            resized()
+        }
         let scale = window?.backingScaleFactor ?? 2
         videoMark.frame = CGRect(x: 6, y: 6, width: 20, height: 14)
         videoMark.contentsScale = scale

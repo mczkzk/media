@@ -42,11 +42,16 @@ enum Measure {
                 view.cacheDisplay(in: view.bounds, to: picture)
                 try? picture.representation(using: .png, properties: [:])?.write(to: URL(filePath: folder).appending(path: name + ".png"))
             }
+            func cards() -> NSView? {
+                func all(in view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(all) }
+                return all(in: content).compactMap(\.documentView).filter { !($0 is NSCollectionView || $0 is NSOutlineView) }.max { $0.frame.height < $1.frame.height }
+            }
             let steps: [(String, () -> Void)] = [
                 ("library", {}), ("larger", { library.resize(by: 1) }), ("moving", { library.scrollsSlowly = true }), ("still", { library.scrollsSlowly = false }), ("photo", { library.opened = photo + 3 }),
                 ("videos", { library.go(to: .videos) }), ("video", { library.opened = 0 }),
                 ("info", { library.go(to: .all); library.showsInfo = true; library.opened = library.items.firstIndex { $0.type == .image && $0.latitude != nil } }),
-                ("folders", { library.go(to: .folders) }),
+                ("folders", { library.go(to: .folders) }), ("cards-down", { cards()?.scroll(NSPoint(x: 0, y: 1500)) }),
+                ("cards-small", { library.resize(by: -3) }), ("cards-large", { library.resize(by: 4) }), ("cards-back", { library.resize(by: -1) }),
                 ("subfolders", { library.go(to: library.years.flatMap(\.folders).first { !$0.children.isEmpty }.map { .folder($0.path) } ?? .all) }),
                 ("oldest", { library.go(to: .all); library.sort(oldestFirst: true) }), ("newest", { library.sort(oldestFirst: false) }),
                 ("year", { library.go(to: .year("2024")) }), ("back", { library.go(to: .all) }),
@@ -88,6 +93,8 @@ enum Measure {
             return (places.count - there.count, places.count)
         }
 
+        // At the largest size finer pictures are read as well.
+        while ProcessInfo.processInfo.environment["LARGE"] != nil, library.canResize(by: 1) { library.resize(by: 1) }
         // MEASURE=scroll or MEASURE=turns does only that half; anything else does both.
         var jumps: [Double] = []
         for place in part == "turns" ? [] : [0.35, 0.62, 0.15, 0.8, 0.5, 0.95] {

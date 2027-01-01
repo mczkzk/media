@@ -18,6 +18,7 @@ compare/folders.sh                             # files that come, go and change,
 compare/look.sh <folder>                       # checks places, draws screens (private photos: never into the repository)
 compare/run.sh 2                               # speed against Media Viewer
 MEASURE=scroll (or turns)                      # only half of the app's own measurement, for a quick check
+LARGE=1 MEASURE=scroll                         # the same with the photos at their largest
 INFO=1 MEASURE=turns                           # the same with the information panel open
 ```
 
@@ -37,7 +38,9 @@ Never build while `compare/run.sh` runs: it would swap the app being measured.
 - **New files**: looked for at the start, on coming to the front, when a disk is mounted and with Cmd+R. Only new and changed files are opened (by size and date). Listing thousands takes 0.07 s, reading them all 3 to 4 s
 - **Tags** (`Knowledge`, `Recognizer`): `tags.json` keeps Media Viewer's format. New and changed photos are looked at after each scan, newest first, about 0.5 s each. Results are saved every 40, so quitting loses little. "写真の中身を調べ直す…" goes through all of them, about an hour, and the old tags serve meanwhile
 - **Place names** (`PlaceNames`, `places.json`): asked of Apple in Japanese and English, so Media Viewer's `geo_dict.rs` is not needed. One question for all photos within about 100 m. Apple allows about 50 questions a minute, which is about 25 places, so a large library takes a good while, once. Media Viewer dropped a place for good when it was told to wait, and never read the place of a video
-- **Folders** (`Folder`, `FolderCards`): a folder shows all photos below it, with its subfolders as a row of cards above them, as few folders have any. Cards and grid share one `Thumbnails`
+- **Folders** (`Folder`, `FolderCards`): a folder shows all photos below it, with its subfolders as a row of cards above them, as few folders have any. Cards and grid share one `Thumbnails`. Order and size are one setting for both (owner's choice, 2027-01-01). Slow scrolling is for looking at photos, so the cards have none
+- **Finer pictures** (`Thumbnails.fine`): thumbnails are 300 px, so a place wider than that gets a 600 or 900 px square read from the photo itself, once it has been in sight for 150 ms. Only in memory: on disk they would take several times the room
+- **Staying in place** (`FolderCards`): when the size changes, the folder in the middle stays. `scrollPosition(id:)` stayed empty here, so the folders in sight are noted instead
 - **Covers**: `covers.json` keeps Media Viewer's format. They are chosen by hand, so a file that cannot be read is an error and never written over. A chosen photo that is gone gives way to the newest one
 - **Information panel** (`InfoPanel`): inside the open photo and not an `inspector`, which would change the width of the grid below each time. It follows the photo 150 ms later, as making the map held up each turn by about 20 ms
 - **Slow scrolling** (`GridController.moveOn`): moves by the same whole number of pixels at every frame, so the real speed differs a little with the screen (50 and not 60 points a second at 50 Hz). Uneven steps would tremble

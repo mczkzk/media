@@ -107,6 +107,8 @@ final class Library {
     /// Smallest width of a photo in the grid.
     private(set) var side: CGFloat = 150
     private static let sides: [CGFloat] = [70, 100, 150, 200, 280]
+    /// Smallest width of a folder card. It goes with the size of the photos, but stays wide enough to read the name.
+    var cardWidth: CGFloat { Self.sides.firstIndex(of: side).map { [100, 130, 160, 220, 300][$0] } ?? 160 }
 
     @ObservationIgnored private var found: [MediaItem] = []
     private var everything: [YearSection] = []
