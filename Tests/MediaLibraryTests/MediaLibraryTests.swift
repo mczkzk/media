@@ -127,3 +127,32 @@ private func write(_ paths: [String], in root: URL) throws {
     zoom.magnify(to: 0.1, around: .zero, photo: photo, view: view)
     #expect(zoom == Zoom())
 }
+
+@Test func kanaAndLetters() {
+    #expect(Japanese.reading(of: "2019 東京タワー/IMG_1.jpg") == "とうきょう|たわあ")
+    #expect(Japanese.short("とうきょうたわあ") == "ときょたわ")
+    #expect(Japanese.short("おおさか") == "おさか")
+    for (latin, kana) in ["shinjuku": "しんじゅく", "sinjuku": "しんじゅく", "matcha": "まっちゃ", "onna": "おんな", "sapporo": "さっぽろ", "jinja": "じんじゃ", "sinnjuku": "しんじゅく"] {
+        #expect(Japanese.kana(ofLatin: latin)?.kana == kana)
+    }
+    #expect(Japanese.kana(ofLatin: "sakur")! == ("さく", "r"))
+    #expect(Japanese.kana(ofLatin: "toky")! == ("と", "ky"))
+    #expect(Japanese.kana(ofLatin: "black") == nil)
+    #expect(Japanese.latin(of: "しんじゅく") == "shinjuku")
+    #expect(Japanese.latin(of: "まっちゃ") == "matcha")
+}
+
+@Test func searchFindsAnyWayOfWriting() {
+    var readings: [String: String] = [:]
+    let items = ["2024/Kyoto_trip/1.jpg", "2024/a/2.jpg", "2024/a/3.jpg", "2024/か\u{3099}くえん/4.jpg"].map { item($0) }
+    let tags = ["2024/a/2.jpg": ["桜", "東京都", "sky"], "2024/a/3.jpg": ["ラーメン", "outdoor", "京都府"]]
+    let index = SearchIndex(items: items, tags: tags, readings: &readings)
+    func find(_ query: String) -> [String]? { index.paths(for: query).map { $0.map { String($0.split(separator: "/").last!.prefix(1)) }.sorted() } }
+    for query in ["桜", "さくら", "サクラ", "sakura", "SAKURA", "ｓａｋｕｒａ", "sakur", "saku", "tokyo", "toukyou", "とうきょう", "tok", "toky", "2024 sky 桜"] { #expect(find(query) == ["2"], "\(query)") }
+    for query in ["ramen", "らーめん", "ラーメン", "out"] { #expect(find(query) == ["3"], "\(query)") }
+    for query in ["kyoto", "きょうと"] { #expect(find(query) == ["1", "3"], "\(query)") }
+    for query in ["がくえん", "gakuen", "ガクエン"] { #expect(find(query) == ["4"], "\(query)") }
+    #expect(find("桜 ラーメン") == [])
+    #expect(find("  ") == nil)
+    #expect(readings["桜"] == "さくら" && readings["sky"] == nil)
+}

@@ -46,13 +46,16 @@ enum Measure {
                 ("library", {}), ("larger", { library.resize(by: 1) }), ("photo", { library.opened = photo + 3 }),
                 ("videos", { library.go(to: .videos) }), ("video", { library.opened = 0 }),
                 ("year", { library.go(to: .year("2024")) }), ("back", { library.go(to: .all) }),
+                ("search", { library.search(for: "sakura") }), ("nothing", { library.search(for: "zzzz") }), ("cleared", { library.search(for: "") }),
             ]
             for (name, step) in steps {
+                let start = CACurrentMediaTime()
                 step()
+                print(String(format: "%.1f ms", (CACurrentMediaTime() - start) * 1000), terminator: "  ")
                 try? await Task.sleep(for: .seconds(1.5))
                 draw(frame, as: name)
                 let first = find(NSCollectionView.self, in: content)?.item(at: IndexPath(item: 0, section: 0)) as? ThumbnailCell
-                print(first?.shown?.path == library.items.first?.path ? "ok" : "FAILED", name, library.items.count)
+                print(first?.shown?.path == library.items.first?.path || library.items.isEmpty ? "ok" : "FAILED", name, library.items.count)
                 if let video = find(AVPlayerView.self, in: content)?.player {
                     print("video: ready \(video.currentItem?.status == .readyToPlay), at \(video.currentTime().seconds) s")
                 }

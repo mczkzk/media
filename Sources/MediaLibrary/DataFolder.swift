@@ -59,6 +59,8 @@ public struct LibraryFolder: Sendable {
     public let url: URL
 
     var index: URL { url.appending(path: "index.json") }
+    private var tagFile: URL { url.appending(path: "tags.json") }
+    private var readings: URL { url.appending(path: "readings.json") }
     var thumbnails: URL { url.appending(path: "thumbnails") }
 
     public func items() throws -> [MediaItem] {
@@ -69,6 +71,23 @@ public struct LibraryFolder: Sendable {
     public func save(_ items: [MediaItem]) throws {
         try FileManager.default.createDirectory(at: thumbnails, withIntermediateDirectories: true)
         try JSONEncoder().encode(items).write(to: index, options: .atomic)
+    }
+
+    /// What is known about each photo's content, by its path.
+    public func tags() throws -> [String: [String]] {
+        struct Tags: Decodable { let tags: [String: [String]] }
+        guard FileManager.default.fileExists(atPath: tagFile.path) else { return [:] }
+        return try JSONDecoder().decode(Tags.self, from: Data(contentsOf: tagFile)).tags
+    }
+
+    /// Working out how kanji are read takes a second, so it is kept from one start to the next.
+    public func searchIndex(of items: [MediaItem]) -> SearchIndex {
+        let known = (try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: readings))) ?? [:]
+        var new = known
+        let index = SearchIndex(items: items, tags: (try? tags()) ?? [:], readings: &new)
+        // If it cannot be saved it is only worked out again.
+        if new != known { try? JSONEncoder().encode(new).write(to: readings, options: .atomic) }
+        return index
     }
 
     /// Named as Media Viewer names them, so that its thumbnails can be used.

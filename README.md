@@ -9,11 +9,12 @@ A native macOS viewer for local photo and video libraries, laid out like Apple's
 - **Library** - Every photo and video in one grid, newest first, under its year
 - **Sidebar** - All, videos only, a year, or one event folder
 - **Your folder** - Chosen with Cmd+O. New, changed and deleted files are noticed at the start, whenever you come back to the app, when a disk is connected, and with Cmd+R
+- **Search** - Cmd+F. By what is in the photo, the place, text in the picture, and folder or file name. 桜, さくら, サクラ and "sakura" find the same. Several words narrow it down, and so does the place chosen in the sidebar
 - **Photo sizes** - Cmd++ and Cmd+-, or the buttons at the top right
 - **Opening** - Click a photo. Left and right arrows go to the next one, Esc goes back. Wheel, pinch or double click magnifies up to 8 times, dragging moves it
 - **Formats** - HEIC is shown directly, without making a JPEG first. Videos play in the same place
 
-Not there yet: search, tags, folder covers, and the information panel. Until they are, keep using Media Viewer.
+Not there yet: recognizing what is in new photos (search by content uses what Media Viewer has recognized), folder covers, and the information panel. Until they are, keep using Media Viewer.
 
 ## Setup
 
@@ -33,7 +34,7 @@ Media folders are `YEAR/EVENT/files`. Deeper folders are fine.
 ## Development
 
 ```sh
-swift test                  # ordering, scanning, data copy, decoding, zoom
+swift test                  # ordering, scanning, search, data copy, decoding, zoom
 compare/folders.sh          # files that come, go and change while the app is open, on made-up photos
 compare/look.sh <folder>    # checks the sidebar places and draws each screen into <folder>
 compare/run.sh 2            # speed against Media Viewer, about 2 minutes a round

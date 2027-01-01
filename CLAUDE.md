@@ -30,9 +30,9 @@ Never build while `compare/run.sh` runs: it would swap the app being measured.
 - **UI**: SwiftUI. Only the grid is AppKit (`NSCollectionView`), which copes with thousands of photos
 - **HEIC**: decoded directly with ImageIO, never converted to JPEG. First at the size of the view, in full size once magnified
 - **Reading ahead**: two photos in the direction of travel and one behind (`ViewerBox.show`). In the grid, one to four screens depending on speed (`GridController.scrolled`)
-- **Kana conversion**: save the result, do not compute it at every start
+- **Search** (`SearchIndex`, `Japanese`): kanji are read with `CFStringTokenizer`, which Media Viewer could not do. The readings take about 1.5 s to work out and are kept in `readings.json`; building the index from them takes 0.1 to 0.2 s, in the background. Readings match only from the start of a word, as きょうと is also inside とうきょうと (東京都)
 - **Data taken over**: tags (`cache/tags.json`), covers (`covers.json`), chosen folder (`settings.json`). Copied once at the first start, along with the index and thumbnails
-- **Data layout**: `settings.json` and `covers.json` at the top, and `libraries/<MD5 of the media folder's path>/` with `index.json`, `tags.json` and `thumbnails/`. Apart for each media folder, because two folders can hold different photos under the same relative path
+- **Data layout**: `settings.json` and `covers.json` at the top, and `libraries/<MD5 of the media folder's path>/` with `index.json`, `tags.json`, `readings.json` and `thumbnails/`. Apart for each media folder, because two folders can hold different photos under the same relative path
 - **New files**: looked for at the start, on coming to the front, when a disk is mounted and with Cmd+R. Only new and changed files are opened (by size and date). Listing all 7,576 takes 0.07 s, reading them all 3 to 4 s
 - **A folder that cannot be read stops the whole scan**, and the old index stays. Otherwise a disconnected disk or a refused permission would look like deleted photos
 - **Icon**: make 5 proposals with `/mczkzk:icon` and compare them with the present one at real size. Keep the present one if none is better. Keep its colors, which go with Photos. Its faults: 14 small tiles look cluttered in the Dock, and there seems to be a Y inside the M. First candidate: a bold M with fewer tiles
@@ -49,7 +49,7 @@ Settled while making the prototype. The owner may still change them:
 
 1. Done: prototype of the grid and the open photo
 2. Done: compared with Media Viewer, and better (below). Had it not been, the work was to stop and the owner to be asked
-3. The rest of `SPEC.md`. Done: choosing the folder, scanning. **Next**: search with kana, then tags, covers, information panel, folder view with subfolders, sort order, menus
+3. The rest of `SPEC.md`. Done: choosing the folder, scanning, search. **Next**: recognizing tags for new files, then covers, information panel, folder view with subfolders, sort order, menus
 4. Replace Media Viewer when everything is there. Until then never delete `/Applications/Media Viewer.app`
 
 Still open: whether to make the repository public.
@@ -94,6 +94,8 @@ With the Photos design, one round of Media alone: next photo 17 to 30 ms, jump 4
 - Each photo was left open for 350 ms, so the next had time to be read ahead. Turning faster is not measured
 - Media Viewer was not measured as the installed app: its own screen code ran in a WKWebView with a Node server in place of the Rust one. Scrolling was driven by script, not by a hand
 - "Shown" means ready at the next frame, not seen on the glass
+
+Search on the real library against Media Viewer's own code: 2 to 3 ms (Media Viewer about 21 ms). Of 27 words tried, "kodomo" finds 1,745 photos (Media Viewer 2), "umi" 688 (157), "tabemono" 608 (0), "kyoto" 493 (489). Photos lost: 1 each for four words and 18 for "umi", where the letters only met by chance, as in あかくみ.
 
 Earlier numbers for Media Viewer and ImageIO:
 

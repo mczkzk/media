@@ -20,6 +20,9 @@ struct MediaApp: App {
                 Button("フォルダを選択…") { chooseFolder(for: library) }.keyboardShortcut("o")
                 Button("新しいファイルを確認") { library.rescan() }.keyboardShortcut("r").disabled(library.media == nil || library.isScanning)
             }
+            CommandGroup(after: .textEditing) {
+                Button("検索") { library.isSearching = true }.keyboardShortcut("f").disabled(!library.hasPhotos)
+            }
             CommandGroup(before: .sidebar) {
                 Button("拡大") { library.resize(by: 1) }.keyboardShortcut("+").disabled(!library.canResize(by: 1))
                 Button("縮小") { library.resize(by: -1) }.keyboardShortcut("-").disabled(!library.canResize(by: -1))
@@ -43,7 +46,7 @@ private func chooseFolder(for library: Library) {
 
 /// Laid out as Apple's Photos is: places on the left, the photos without any frame on the right.
 struct MainView: View {
-    let library: Library
+    @Bindable var library: Library
 
     var body: some View {
         NavigationSplitView {
@@ -55,14 +58,19 @@ struct MainView: View {
                 .navigationSubtitle(subtitle)
                 .toolbar { tools }
         }
+        .searchable(text: Binding(get: { library.query }, set: { library.search(for: $0) }), isPresented: $library.isSearching,
+                    placement: .toolbar, prompt: "写真の中身、場所、文字")
         .frame(minWidth: 700, minHeight: 450)
     }
 
     @ViewBuilder private var detail: some View {
-        if let media = library.media, let files = library.files, !library.items.isEmpty {
+        if let media = library.media, let files = library.files, library.hasPhotos {
             ZStack {
                 // Stays below the open photo, so that going back finds it as it was.
                 GridView(library: library, media: media, files: files, revision: library.revision, side: library.side).id(media)
+                if library.items.isEmpty {
+                    ContentUnavailableView.search(text: library.query).background(Color(nsColor: .windowBackgroundColor))
+                }
                 if let index = library.opened { ViewerView(library: library, media: media, index: index).id(media) }
             }
         } else if let problem = library.problem {
@@ -94,7 +102,8 @@ struct MainView: View {
         if let item = openedItem, let index = library.opened { return "\(item.filename)  \(index + 1) / \(library.items.count)" }
         if let progress = library.progress { return "新しいファイルを読み込み中 \(progress.done) / \(progress.of)" }
         // What is shown then is the library as it was the last time.
-        return library.problem ?? library.period
+        if let problem = library.problem { return problem }
+        return library.query.isEmpty ? library.period : "「\(library.query)」 \(library.items.count)件"
     }
 
     @ToolbarContentBuilder private var tools: some ToolbarContent {

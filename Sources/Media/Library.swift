@@ -58,6 +58,8 @@ enum Dates {
 @MainActor @Observable
 final class Library {
     private(set) var place = Place.all
+    /// What is searched for, within the place.
+    private(set) var query = ""
     private(set) var sections: [YearSection] = []
     /// The same photos in one row, which the arrow keys go through.
     private(set) var items: [MediaItem] = []
@@ -74,17 +76,23 @@ final class Library {
     private(set) var progress: (done: Int, of: Int)?
     private(set) var isScanning = false
     var opened: Int?
+    /// Whether the search field has the keys.
+    var isSearching = false
 
     /// Smallest width of a photo in the grid.
     private(set) var side: CGFloat = 150
     private static let sides: [CGFloat] = [70, 100, 150, 200, 280]
 
     @ObservationIgnored private var found: [MediaItem] = []
-    @ObservationIgnored private var everything: [YearSection] = []
+    private var everything: [YearSection] = []
+    @ObservationIgnored private var index: SearchIndex?
+    @ObservationIgnored private var indexing: Task<Void, Never>?
     @ObservationIgnored private var scan: Task<Void, Never>?
     /// DATA is for checks, which must not touch the real one.
     @ObservationIgnored private let data = ProcessInfo.processInfo.environment["DATA"].map { DataFolder(url: URL(filePath: $0)) }
         ?? DataFolder(bundleID: Bundle.main.bundleIdentifier ?? "io.github.mczkzk.media.dev")
+
+    var hasPhotos: Bool { !everything.isEmpty }
 
     /// What the app has made for the folder that is shown.
     var files: LibraryFolder? { media.map(data.library) }
@@ -125,6 +133,8 @@ final class Library {
         let saved = await Task.detached(priority: .userInitiated) { (try? files.items()) ?? [] }.value
         media = folder
         place = .all
+        query = ""
+        index = nil
         show(saved, changed: [])
         rescan()
     }
@@ -176,18 +186,50 @@ final class Library {
             // A file directly below its year has the year for its event, and no folder of its own.
             Year(year: section.year, folders: Set(section.items.map(\.event)).subtracting([section.year]).sorted(by: >))
         }
-        let open = opened.map { items[$0].path }
-        go(to: new.contains(where: place.holds) ? place : .all)
-        // The open photo stays open, wherever it is now.
-        if let open { opened = items.firstIndex { $0.path == open } }
+        if !new.contains(where: place.holds) { place = .all }
+        refresh()
+        makeIndex()
+    }
+
+    /// The old index serves until the new one is ready. Files it does not know are not found until then.
+    private func makeIndex() {
+        guard let files else { return }
+        let items = found
+        indexing?.cancel()
+        indexing = Task {
+            let new = await Task.detached(priority: .userInitiated) { files.searchIndex(of: items) }.value
+            guard !Task.isCancelled else { return }
+            index = new
+            if !query.isEmpty { refresh() }
+        }
+    }
+
+    func search(for new: String) {
+        guard new != query else { return }
+        query = new
+        opened = nil
+        select()
     }
 
     func go(to new: Place) {
         place = new
         opened = nil
+        select()
+    }
+
+    /// Shows the same place again after something has changed. The open photo stays open, wherever it is now.
+    private func refresh() {
+        let open = opened.map { items[$0].path }
+        opened = nil
+        select()
+        if let open { opened = items.firstIndex { $0.path == open } }
+    }
+
+    private func select() {
         revision += 1
-        sections = new == .all ? everything : everything.compactMap { section in
-            let held = section.items.filter(new.holds)
+        let paths = index?.paths(for: query)
+        sections = place == .all && paths == nil ? everything : everything.compactMap { section in
+            let held = section.items.filter { place.holds($0) && paths?.contains($0.path) != false }
             return held.isEmpty ? nil : YearSection(year: section.year, items: held)
         }
         items = sections.flatMap(\.items)
