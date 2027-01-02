@@ -3,6 +3,14 @@ import Vision
 
 /// Names what is in a picture and reads the text in it. Happens on this Mac.
 enum Recognizer {
+    /// How large the faces are, the largest first and no more than five. 0.1 is a tenth of the picture's width and height.
+    static func faces(in image: CGImage) throws -> [Double] {
+        let faces = VNDetectFaceRectanglesRequest()
+        try VNImageRequestHandler(cgImage: image).perform([faces])
+        let sizes = (faces.results ?? []).map { Double($0.boundingBox.width * $0.boundingBox.height).squareRoot() }
+        return sizes.sorted(by: >).prefix(5).map { ($0 * 1000).rounded() / 1000 }
+    }
+
     static func tags(of image: CGImage) throws -> [String] {
         let things = VNClassifyImageRequest(), text = VNRecognizeTextRequest()
         text.recognitionLevel = .accurate

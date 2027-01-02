@@ -109,6 +109,7 @@ public struct LibraryFolder: Sendable {
     var index: URL { url.appending(path: "index.json") }
     var tags: URL { url.appending(path: "tags.json") }
     var places: URL { url.appending(path: "places.json") }
+    var faces: URL { url.appending(path: "faces.json") }
     private var readings: URL { url.appending(path: "readings.json") }
     var thumbnails: URL { url.appending(path: "previews") }
     /// Cut to squares, as Media Viewer and this app made them before version 2. Not used any more.

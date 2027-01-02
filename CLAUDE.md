@@ -20,6 +20,7 @@ compare/run.sh 2                               # speed against Media Viewer
 MEASURE=scroll (or turns)                      # only half of the app's own measurement, for a quick check
 LARGE=1 MEASURE=scroll                         # the same with the photos at their largest
 ONLY=years compare/look.sh <folder>            # only the years at the right edge
+compare/lantern.sh                             # whether the lantern keeps up; with a folder, pictures of it
 INFO=1 MEASURE=turns                           # the same with the information panel open
 ```
 
@@ -35,7 +36,7 @@ Never build while `compare/run.sh` runs: it would swap the app being measured.
 - **Reading ahead**: two photos in the direction of travel and one behind (`ViewerBox.show`). In the grid, one to four screens depending on speed (`GridController.scrolled`)
 - **Search** (`SearchIndex`, `Japanese`): kanji are read with `CFStringTokenizer`, which Media Viewer could not do. The readings take about 1.5 s to work out and are kept in `readings.json`; building the index from them takes 0.1 to 0.2 s, in the background. Readings match only from the start of a word, as きょうと is also inside とうきょうと (東京都)
 - **Data taken over**: tags (`cache/tags.json`), covers (`covers.json`), chosen folder (`settings.json`). Copied once at the first start, along with the index. Its thumbnails are cut to squares and not used
-- **Data layout**: `settings.json` and `covers.json` at the top, and `libraries/<MD5 of the media folder's path>/` with `index.json`, `tags.json`, `places.json`, `readings.json` and `previews/`. `thumbnails/` holds the squares from before version 2, unused, and goes with the cache. Apart for each media folder, because two folders can hold different photos under the same relative path
+- **Data layout**: `settings.json` and `covers.json` at the top, and `libraries/<MD5 of the media folder's path>/` with `index.json`, `tags.json`, `places.json`, `faces.json`, `readings.json` and `previews/`. `thumbnails/` holds the squares from before version 2, unused, and goes with the cache. Apart for each media folder, because two folders can hold different photos under the same relative path
 - **New files**: looked for at the start, on coming to the front, when a disk is mounted and with Cmd+R. Only new and changed files are opened (by size and date). Listing thousands takes 0.07 s, reading them all 3 to 4 s
 - **Tags** (`Knowledge`, `Recognizer`): `tags.json` keeps Media Viewer's format. New and changed photos are looked at after each scan, newest first, about 0.5 s each. Results are saved every 40, so quitting loses little. "写真の中身を調べ直す…" goes through all of them, about an hour, and the old tags serve meanwhile
 - **Place names** (`PlaceNames`, `places.json`): asked of Apple in Japanese and English, so Media Viewer's `geo_dict.rs` is not needed. One question for all photos within about 100 m. Apple allows about 50 questions a minute, which is about 25 places, so a large library takes a good while, once. Media Viewer dropped a place for good when it was told to wait, and never read the place of a video
@@ -49,6 +50,15 @@ Never build while `compare/run.sh` runs: it would swap the app being measured.
 - **Covers**: `covers.json` keeps Media Viewer's format. They are chosen by hand, so a file that cannot be read is an error and never written over. A chosen photo that is gone gives way to the newest one
 - **Information panel** (`InfoPanel`): inside the open photo and not an `inspector`, which would change the width of the grid below each time. It follows the photo 150 ms later, as making the map held up each turn by about 20 ms
 - **Slow scrolling** (`GridController.moveOn`): moves by the same whole number of pixels at every frame, so the real speed differs a little with the screen (50 and not 60 points a second at 50 Hz). Uneven steps would tremble
+- **Lantern** (`Lantern`, 走馬灯, owner's wish, 2027-01-03): covers the screen with photos that float and dissolve into sparks. What the owner found while trying it, which should not be undone:
+  - No photo in the middle. With one in front, a single dull one broke the spell. So five to eight of one occasion float at once, by the shape of the screen, and only a click brings one near
+  - Linking photos by things alone brought meals and hotel rooms. People count most (`Walk.heart`), several together more than one alone, and a larger face is no better, or selfies would win. No more views than people
+  - Blurred photos on the wall are not noticed. Whatever should be seen has to be sharp
+  - A journey shows several of its days, within two weeks, as a folder can gather months
+- **Choosing days** (`Walk`): first a link (thing, place, season), weighted by rarity, and then a photo that has it, by lottery. Were all photos drawn at once, the thousands with little in common would win
+- **Placing them** (`Scatter`): all of a day at once, the most even of 60 tries. Placed one by one they left a hole in the middle
+- **Drawing it** (`LanternRenderer`, `LanternShaders`): Metal, compiled at the start from a string, as `swift build` does not compile Metal files
+- **Faces** (`faces.json`): sizes only, no recognition of who it is. Found on the thumbnails, as good as on the photos here and five times as fast, about 20 s for the whole library, once
 - **Clearing the cache** deletes only the thumbnails and reads all files again. Tags, place names and covers stay, as they take long or were chosen by hand. It refuses when the disk is not there
 - **Index version**: raise `Index.current` in `DataFolder.swift` when the scanner learns to read more from a file. Everything is then read once more, in 3 to 4 s
 - **A folder that cannot be read stops the whole scan**, and the old index stays. Otherwise a disconnected disk or a refused permission would look like deleted photos
@@ -80,6 +90,7 @@ The version for daily use (`./install.sh`, `/Applications/Media.app`) is signed 
 - The layout is not asked again when only the width changes, so it is invalidated by hand (`GridController.widened`)
 - Pictures from `compare/look.sh` leave glass, the sidebar and video black. That is the way they are drawn, not a fault of the app
 
+- Vision needs some of Swift's own threads. Sixteen requests at once in a task group took them all and waited forever, so faces are looked for from a dispatch queue, four at a time
 - A `Menu` in the toolbar keeps its first check mark when the choice changes, so it gets an `.id` of the choice
 - The button for slow scrolling is a double chevron, the usual sign for scrolling down. A play mark looked like a slide show of memories to the owner, a single arrow like a download. No menu arrow stands beside a symbol that has arrows itself, so the speeds are only in the View menu
 - `NSCollectionView.indexPathsForVisibleItems` also holds items above the visible area. Use `GridController.topPath` for the first one in sight

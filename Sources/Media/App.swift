@@ -31,6 +31,7 @@ struct MediaApp: App {
                 Divider()
                 Button(library.scrollsSlowly ? "スクロールを止める" : "ゆっくりスクロール") { library.scrollsSlowly.toggle() }.disabled(!library.canScrollSlowly)
                 Menu("スクロールの速さ") { SpeedPicker(library: library) }
+                Button("走馬灯") { Task { await Lantern.start(library) } }.keyboardShortcut("l").disabled(!library.canLight)
                 Divider()
                 Button("拡大") { library.resize(by: 1) }.keyboardShortcut("+").disabled(!library.canResize(by: 1))
                 Button("縮小") { library.resize(by: -1) }.keyboardShortcut("-").disabled(!library.canResize(by: -1))
@@ -183,6 +184,10 @@ struct MainView: View {
                     Button("上のフォルダに戻る", systemImage: "chevron.left") { library.goUp() }.help("上のフォルダに戻る")
                 }
             }
+            ToolbarItem(placement: .primaryAction) {
+                Button("走馬灯", systemImage: "flame") { Task { await Lantern.start(library) } }.help("走馬灯").disabled(!library.canLight)
+            }
+            ToolbarSpacer(.fixed, placement: .primaryAction)
             if !library.showsCards {
                 ToolbarItem(placement: .primaryAction) {
                     let name = library.scrollsSlowly ? "スクロールを止める" : "ゆっくりスクロール"

@@ -1,6 +1,7 @@
 import CoreText
 import Foundation
 import ImageIO
+import simd
 import Testing
 import UniformTypeIdentifiers
 @testable import MediaLibrary
@@ -304,4 +305,174 @@ private func write(_ paths: [String], in root: URL) throws {
     #expect(months("2026", oldestFirst: false) == [nil, "2027年1月", "2026年12月"] && months("2026", oldestFirst: true) == ["2026年12月", "2027年1月", nil])
     #expect(months("2027", oldestFirst: false) == [nil, "2027年1月", "2026年12月"] && months("2027", oldestFirst: true) == ["2026年12月", "2027年1月", nil])
     #expect(Timeline.month(of: item("2027/a/1", eve - 31 * day)) == nil && Timeline.month(of: item("2025/a/1", eve)) == nil)
+}
+
+/// The same numbers each time.
+private struct Dice: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9e37_79b9_7f4a_7c15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xbf58_476d_1ce4_e5b9
+        z = (z ^ (z >> 27)) &* 0x94d0_49bb_1331_11eb
+        return z ^ (z >> 31)
+    }
+}
+
+/// Ten years of ten photos each, a sea and a snow in every year.
+private let memories = (0..<100).map { item("\(2010 + $0 / 10)/trip\($0 / 10)/\($0)", Double($0) * 86_400_000) }
+private let memoryClues = Dictionary(uniqueKeysWithValues: memories.enumerated().map { index, item in
+    (item.path, Clues(things: ["people"] + (index % 10 == 0 ? ["ocean"] : index % 10 == 1 ? ["snow"] : []), places: index % 10 == 2 ? ["京都"] : []))
+})
+
+@Test func walkGoesThroughAllWithoutRepeating() {
+    var dice = Dice(state: 1), walk = Walk(items: memories, clues: memoryClues, using: &dice)
+    var paths: [String] = []
+    while paths.count < 100, let day = walk.nextDay(count: 5, using: &dice) { paths += day.items.map(\.path) }
+    #expect(paths.count == 100 && Set(paths).count == 100)
+    // Then it goes on, without the ones just seen.
+    let more = walk.nextDay(count: 5, using: &dice)?.items.first?.path
+    #expect(more != nil && !paths.suffix(8).contains(more!))
+}
+
+@Test func walkFollowsWhatPhotosHaveInCommon() {
+    var dice = Dice(state: 2), links = 0
+    for _ in 0..<50 {
+        var walk = Walk(items: memories, clues: memoryClues, using: &dice), last: MediaItem?
+        for _ in 0..<10 {
+            let (items, link) = walk.nextDay(count: 1, using: &dice)!
+            if case .thing(let thing) = link {
+                links += 1
+                #expect(memoryClues[items[0].path]!.things.contains(thing) && memoryClues[last!.path]!.things.contains(thing))
+            }
+            last = items[0]
+        }
+    }
+    #expect(links > 20)
+}
+
+@Test func walksDiffer() {
+    var dice = Dice(state: 3)
+    let walks = (0..<20).map { _ in
+        var walk = Walk(items: memories, clues: memoryClues, using: &dice)
+        return (0..<5).compactMap { _ in walk.nextDay(count: 1, using: &dice)?.items[0].path }
+    }
+    #expect(Set(walks).count == 20)
+}
+
+@Test func walkMixesInAFewCovers() {
+    var dice = Dice(state: 4), count = 0
+    let covers = Set(memories.prefix(50).map(\.path))
+    for _ in 0..<40 {
+        var walk = Walk(items: memories, clues: [:], covers: covers, using: &dice)
+        for _ in 0..<10 { if walk.nextDay(count: 1, using: &dice)?.link == .best { count += 1 } }
+    }
+    #expect((15...65).contains(count))
+}
+
+@Test func walkLeavesOutPapers() {
+    var dice = Dice(state: 5)
+    let all = Array(memories.prefix(4))
+    let clues = [all[0].path: Clues(things: ["document"]), all[1].path: Clues(things: ["document", "people"]), all[2].path: Clues(things: ["receipt"])]
+    #expect(Walk(items: all, clues: clues, covers: [all[2].path], using: &dice).items == Array(all[1...]))
+    #expect(Walk(items: [all[0]], clues: clues, using: &dice).items.count == 1)
+    var empty = Walk(items: [], clues: [:], using: &dice)
+    #expect(empty.nextDay(count: 5, using: &dice) == nil)
+}
+
+@Test func timeOfAMemory() {
+    // 2010-07-15, and a scan whose file is of 2010 in a folder of 1995.
+    #expect(Walk.time(of: item("2010/trip/a", 1_279_152_000_000)) == "2010年 夏")
+    #expect(Walk.time(of: item("1995/scan/a", 1_279_152_000_000)) == "1995年")
+    #expect([12, 1, 2, 3, 5, 6, 9, 11].map(Walk.season) == [3, 3, 3, 0, 0, 1, 2, 2])
+}
+
+@Test func aDayHoldsPhotosOfOneOccasion() {
+    var dice = Dice(state: 6)
+    // Ten occasions of ten photos each, five minutes apart, and one that left a single photo.
+    let days = (0..<100).map { item("\(2010 + $0 / 10)/trip\($0 / 10)/\($0)", Double($0 / 10) * 31_536_000_000 + Double($0 % 10) * 300_000) }
+    var full = 0
+    for _ in 0..<20 {
+        var walk = Walk(items: days + [item("2009/alone/a", -31_536_000_000)], clues: [:], using: &dice)
+        let found = walk.nextDay(count: 6, using: &dice)!.items
+        #expect(Set(found.map(\.event)).count == 1 && Set(found.map(\.path)).count == found.count)
+        if found.count == 6 { full += 1 }
+    }
+    #expect(full == 20)
+}
+
+@Test func walkPrefersPeople() {
+    var dice = Dice(state: 7), people = 0
+    let clues = Dictionary(uniqueKeysWithValues: memories.enumerated().map { ($1.path, Clues(things: $0 % 2 == 0 ? ["people"] : ["food"])) })
+    for _ in 0..<50 {
+        var walk = Walk(items: memories, clues: clues, using: &dice)
+        for _ in 0..<5 { if clues[walk.nextDay(count: 1, using: &dice)!.items[0].path]?.things == ["people"] { people += 1 } }
+    }
+    #expect(people > 235)
+}
+
+@Test func nameOfAnOccasion() {
+    #expect(Walk.name(of: item("2024/20240220_Kyoto_Nara/a")) == "Kyoto Nara")
+    #expect(Walk.name(of: item("2024/2024-02-20 遠足/a")) == "遠足")
+    #expect(Walk.name(of: item("2024/2024-02-20/a")) == "")
+    #expect(Walk.name(of: item("2024/a")) == "")
+}
+
+@Test func walkPrefersPeopleTogether() {
+    var dice = Dice(state: 8), count = [0, 0, 0, 0]
+    // Two friends, someone alone, a selfie, and nobody near.
+    let faces = [[0.1, 0.09], [0.1, 0.03], [0.3], []]
+    let clues = Dictionary(uniqueKeysWithValues: memories.enumerated().map { ($1.path, Clues(things: ["people"], faces: faces[$0 % 4])) })
+    for _ in 0..<200 {
+        var walk = Walk(items: memories, clues: clues, using: &dice)
+        for _ in 0..<5 { count[faces.firstIndex(of: clues[walk.nextDay(count: 1, using: &dice)!.items[0].path]!.faces!)!] += 1 }
+    }
+    #expect(count[0] > 550 && count[0] > count[1] * 2 && count[1] > count[2] && count[3] == 0)
+}
+
+@Test func aDayIsChosenByPeopleAndHoldsViewsToo() {
+    var dice = Dice(state: 9)
+    let day = (0..<10).map { item("2015/trip/\($0)", Double($0) * 300_000) }, other = item("2016/party/a", 31_536_000_000)
+    let clues = Dictionary(uniqueKeysWithValues: (day + [other]).enumerated().map { ($1.path, $0 == 0 || $1 == other ? Clues(things: ["people"], faces: [0.1, 0.1]) : Clues(things: ["sky"], faces: [])) })
+    var walk = Walk(items: day + [other], clues: clues, using: &dice)
+    for _ in 0..<20 { #expect([day[0].path, other.path].contains(walk.nextDay(count: 4, using: &dice)!.items[0].path)) }
+    for _ in 0..<5 { #expect(walk.nextDay(count: 8, using: &dice)!.items.count <= 2) }
+    #expect(walk.pull(of: day[0]) > 0.9 && walk.pull(of: day[1]) < 0.2)
+    // The rest of the day hangs behind it, and only then something else.
+    var wall: Set<String> = []
+    for _ in 0..<9 { wall.insert(walk.around(day[0], without: wall, using: &dice)!.path) }
+    #expect(wall == Set(day[1...].map(\.path)))
+    #expect(walk.around(day[0], without: wall, using: &dice) == other)
+    var views = Walk(items: Array(day[1...]), clues: clues, using: &dice)
+    #expect(views.nextDay(count: 4, using: &dice) != nil)
+}
+
+@Test func scatteredPhotosLeaveNoHole() {
+    var dice = Dice(state: 10)
+    for aspect in [1.54, 1.78, 2.39] as [Float] {
+        for count in 4...8 {
+            for _ in 0..<4 {
+                let ratios = (0..<count).map { _ in [0.75, 1.33, 1.5].randomElement(using: &dice)! as Float }, weights = (0..<count).map { _ in Float.random(in: 0.5...1.3, using: &dice) }
+                let sizes = Scatter.sizes(ratios: ratios, weights: weights, aspect: aspect), middles = Scatter.middles(of: sizes, aspect: aspect, using: &dice)
+                var covered: Float = 0
+                for a in 0..<count { for b in (a + 1)..<count { covered += Scatter.overlap(middles[a], sizes[a], middles[b], sizes[b]) } }
+                #expect(covered / sizes.reduce(0) { $0 + $1.x * $1.y } < 0.06, "\(aspect) \(count)")
+                #expect(Scatter.hole(middles, sizes, aspect: aspect) < 0.85, "\(aspect) \(count)")
+            }
+        }
+    }
+}
+
+@Test func aJourneyShowsSeveralOfItsDays() {
+    var dice = Dice(state: 11), days = 0
+    // Five days of twenty photos, and one more in the same folder months later.
+    let journey = (0..<100).map { item("2018/France/\($0)", 1_530_000_000_000 + Double($0 / 20) * 86_400_000 + Double($0 % 20) * 300_000) } + [item("2018/France/late", 1_540_000_000_000)]
+    for _ in 0..<20 {
+        var walk = Walk(items: Array(journey), clues: [:], using: &dice)
+        let found = walk.nextDay(count: 8, using: &dice)!.items
+        if found[0].filename == "late" { continue }
+        #expect(!found.contains { $0.filename == "late" })
+        days += Set(found.map { Int($0.mtime / 86_400_000) }).count
+    }
+    #expect(days >= 19 * 4)
 }

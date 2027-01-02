@@ -73,10 +73,12 @@ public struct Timeline: Sendable {
 
     /// A scanned or copied photo only knows when its file was made, years later, so it has no month.
     /// A journey over New Year is kept in one of its two years, so the month next to the year is right as well.
-    public static func month(of item: MediaItem) -> String? {
+    public static func date(of item: MediaItem) -> (year: Int, month: Int)? {
         let parts = calendar.dateComponents([.year, .month], from: Date(timeIntervalSince1970: item.mtime / 1000))
         guard let year = parts.year, let month = parts.month, let folder = Int(item.year) else { return nil }
         let distance = (year - folder) * 12 + month
-        return (0...13).contains(distance) ? "\(year)年\(month)月" : nil
+        return (0...13).contains(distance) ? (year, month) : nil
     }
+
+    public static func month(of item: MediaItem) -> String? { date(of: item).map { "\($0.year)年\($0.month)月" } }
 }

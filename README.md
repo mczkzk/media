@@ -19,6 +19,7 @@ A native macOS viewer for local photo and video libraries, laid out like Apple's
 - **Place names** - In Japanese and English, for photos and videos that know where they were taken. **This and the map in the information panel are the only things that leave your Mac**: the coordinates go to Apple's maps, the photos do not
 - **Folders** - All folders as cards under their year, also folders within folders
 - **Covers** - Choose the photo on a folder's card with a right click in the grid or the button above an open photo. Otherwise it is the newest one
+- **Lantern** - Cmd+L or the flame button. Like a revolving lantern (走馬灯), the screen fills with photos of one day or journey, which dissolve into sparks and become those of another. What comes next is linked by what is in the photos, the place or the season, and is different each time. Photos with several people come first. Click one to bring it near, Return opens it in its folder, Esc ends
 - **Slow scrolling** - The space key or the double arrow button lets the grid move down by itself, at one of three speeds from the View menu. It rests while a photo is open, and the screen stays on meanwhile
 - **Order** - Newest or oldest first, from the toolbar or the View menu. Kept for the next start
 - **Information** - Camera, settings, size, map, place and tags beside the open photo (Cmd+I). Click a tag to search for it, or the folder beside the name to show the file in the Finder
@@ -48,9 +49,10 @@ Media folders are `YEAR/EVENT/files`. Deeper folders are fine.
 ## Development
 
 ```sh
-swift test                  # ordering, scanning, search, recognizing, data copy, decoding, zoom
+swift test                  # ordering, scanning, search, recognizing, lantern, data copy, decoding, zoom
 compare/folders.sh          # files that come, go and change while the app is open, on made-up photos
 compare/look.sh <folder>    # checks the sidebar places and draws each screen into <folder>
+compare/lantern.sh          # whether the lantern keeps up with the screen, in a small window
 compare/run.sh 2            # speed against Media Viewer, about 2 minutes a round
 ```
 

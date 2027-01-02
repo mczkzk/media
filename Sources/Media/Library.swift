@@ -140,6 +140,26 @@ final class Library {
     /// The years at the right edge of the grid.
     @ObservationIgnored let scrub = Scrub()
 
+    /// The lantern that covers the screen at the moment.
+    @ObservationIgnored var lantern: Lantern?
+    /// While it is being made ready, so that a second click does not make another.
+    @ObservationIgnored var isLighting = false
+    /// What was in front in the lanterns since the start of the app, the latest last.
+    @ObservationIgnored private(set) var seenInLantern: [String] = []
+    var canLight: Bool { opened == nil && !items.isEmpty }
+    var coverPaths: Set<String> { Set(covers.values) }
+
+    func noteSeenInLantern(_ item: MediaItem) { seenInLantern = seenInLantern.suffix(499) + [item.path] }
+
+    func clues(for items: [MediaItem]) async -> [String: Clues] { await knowledge?.clues(for: items) ?? [:] }
+
+    /// Opens a photo among the others of its folder.
+    func reveal(_ item: MediaItem) {
+        query = ""
+        go(to: Folder.path(of: item).map(Place.folder) ?? .year(item.year))
+        opened = items.firstIndex { $0.path == item.path }
+    }
+
     func scroll(at speed: ScrollSpeed) {
         scrollSpeed = speed
         // If it cannot be saved, the next start only begins with the other speed.
@@ -352,6 +372,7 @@ final class Library {
         learning = Task {
             do {
                 try await makeThumbnails()
+                try await findFaces()
                 // Asked anew each time, as more files may have come meanwhile.
                 try await learn("写真の中身を調べています", from: { await knowledge.unknown(in: $0) }, inStepsOf: 4) { try await knowledge.look(at: $0, in: media) }
                 try await learn("撮影地を調べています", from: { await knowledge.unnamed(in: $0) }, inStepsOf: 1) { try await knowledge.name(placeOf: $0[0]) }
@@ -382,6 +403,19 @@ final class Library {
                 }
             }
         }
+    }
+
+    /// For the lantern. Quick enough not to be saved in between.
+    private func findFaces() async throws {
+        guard let knowledge else { return }
+        let missing = await knowledge.withoutFaces(in: everything.flatMap(\.items))
+        guard !missing.isEmpty else { return }
+        for start in stride(from: 0, to: missing.count, by: 40) {
+            try Task.checkCancellation()
+            activity = "写っている顔を探しています \(start) / \(missing.count)"
+            await knowledge.findFaces(in: Array(missing[start..<min(start + 40, missing.count)]))
+        }
+        try await knowledge.saveFaces()
     }
 
     private func learn(_ name: String, from left: ([MediaItem]) async -> [MediaItem], inStepsOf step: Int, _ work: ([MediaItem]) async throws -> Void) async throws {

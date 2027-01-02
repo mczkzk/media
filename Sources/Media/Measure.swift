@@ -27,6 +27,10 @@ enum Measure {
         }
         guard let window = NSApp.windows.first(where: \.isVisible), let content = window.contentView else { print("FAILED: no window"); exit(1) }
         // In front of everything without taking the keys: a covered window is drawn less often.
+        if part == "lantern" {
+            await lantern(library)
+            exit(0)
+        }
         window.level = .floating
         window.setContentSize(NSSize(width: 1600, height: 1000))
         window.orderFrontRegardless()
@@ -169,6 +173,68 @@ enum Measure {
         result["turns"] = turns
         print(String(decoding: try! JSONSerialization.data(withJSONObject: result), as: UTF8.self))
         exit(0)
+    }
+
+    /// Lets a lantern turn for two days, draws it at several moments, and says whether it kept up with the screen.
+    private static func lantern(_ library: Library) async {
+        // Drawing pictures holds up the frames, so the speed only counts without them.
+        let folder = ProcessInfo.processInfo.environment["PICTURES"]
+        func draw(_ name: String) { if let folder { library.lantern?.picture(at: URL(filePath: folder).appending(path: "lantern-\(name).png")) } }
+        await Lantern.start(library)
+        guard let lantern = library.lantern else { print("FAILED: no lantern"); return }
+        func wait(_ name: String, until isThere: () -> Bool) async {
+            let start = CACurrentMediaTime()
+            while !isThere(), CACurrentMediaTime() - start < 30 { try? await Task.sleep(for: .milliseconds(5)) }
+            print(isThere() ? "ok" : "FAILED", name)
+        }
+        await wait("first day comes") { lantern.days == 1 }
+        try? await Task.sleep(for: .seconds(3))
+        draw("1-coming")
+        await wait("first day is complete") { lantern.isComplete }
+        draw("1-complete")
+        let first = lantern.shownItems
+        print(String(format: "%d photos, %.0f%% covered by others, emptiest point %.2f away", first.count, lantern.covered * 100, lantern.hole))
+        await wait("second day comes") { lantern.days == 2 }
+        for part in 1...4 {
+            try? await Task.sleep(for: .seconds(3))
+            draw("2-coming\(part)")
+        }
+        await wait("second day is complete") { lantern.isComplete }
+        draw("2-complete")
+        print(Set(lantern.shownItems.map(\.path)).isDisjoint(with: first.map(\.path)) ? "ok" : "FAILED", String(format: "%d other photos, %.0f%% covered, emptiest point %.2f away", lantern.shownItems.count, lantern.covered * 100, lantern.hole))
+        let steps = zip(lantern.moments.dropFirst(60), lantern.moments.dropFirst(59)).map { ($0 - $1) * 1000 }, period = (steps.sorted()[steps.count / 2])
+        let work = lantern.work.sorted()
+        print(String(format: "\(lantern.pixels) frames %d, every %.1f ms, late %d, longest %.1f ms; graphics chip: median %.1f ms, longest %.1f ms", steps.count, period, steps.filter { $0 > period * 1.5 }.count, steps.max() ?? 0, work[work.count / 2], work.last ?? 0))
+        if folder == nil { print("late after seconds:", zip(steps, lantern.moments.dropFirst(60)).filter { $0.0 > period * 1.5 }.map { String(format: "%.1f (%.0f ms)", $0.1 - lantern.moments[0], $0.0) }) }
+        print(lantern.links)
+        print(lantern.wall.twice == 0 && lantern.wall.all > 0 ? "ok" : "FAILED", "no photo twice among \(lantern.wall.all) on the wall")
+        func press(_ key: String, _ code: UInt16) {
+            if let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code) { _ = lantern.press(event) }
+        }
+        press(" ", 49)
+        let held = lantern.shownItems, item = held.last!
+        if let point = lantern.middle(of: item) { lantern.click(at: point) }
+        try? await Task.sleep(for: .seconds(2))
+        print(lantern.nearItem != nil && lantern.isHeld && lantern.shownItems == held ? "ok" : "FAILED", "a click brings a photo near, and the others wait")
+        draw("near")
+        if let folder, let view = lantern.writing, let picture = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+            view.cacheDisplay(in: view.bounds, to: picture)
+            try? picture.representation(using: .png, properties: [:])?.write(to: URL(filePath: folder).appending(path: "lantern-writing.png"))
+        }
+        press("\u{1b}", 53)
+        print(lantern.nearItem == nil && library.lantern != nil ? "ok" : "FAILED", "Esc first puts it back")
+        if let point = lantern.middle(of: item) { lantern.click(at: point) }
+        let near = lantern.nearItem
+        press("\r", 36)
+        print(library.opened.map { library.items[$0] } == near && near != nil ? "ok" : "FAILED", "opens the photo among \(library.items.count)")
+        try? await Task.sleep(for: .seconds(1.5))
+        print(library.lantern == nil ? "ok" : "FAILED", "ends")
+        library.go(to: .all)
+        await Lantern.start(library)
+        try? await Task.sleep(for: .seconds(1))
+        if let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) { _ = library.lantern?.press(event) }
+        try? await Task.sleep(for: .seconds(1.5))
+        print(library.lantern == nil && library.opened == nil && library.place == .all ? "ok" : "FAILED", "Esc leads back to the list")
     }
 
     static func find<T: NSView>(_ type: T.Type, in view: NSView, where isWanted: (T) -> Bool = { _ in true }) -> T? {

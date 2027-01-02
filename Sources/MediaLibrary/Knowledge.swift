@@ -1,5 +1,6 @@
 import Foundation
 import MapKit
+import os
 
 /// What is known about the content of the photos and the places they were taken, and how to learn the rest.
 public actor Knowledge {
@@ -14,6 +15,7 @@ public actor Knowledge {
     private let files: LibraryFolder
     private var tags = Tags()
     private var places: [String: [String]] = [:]
+    private var faces: [String: [Double]] = [:]
     private var failed: Set<String> = []
     private var failuresInARow = 0
 
@@ -22,6 +24,7 @@ public actor Knowledge {
         // Whatever cannot be read is learned anew.
         if let saved = try? JSONDecoder().decode(Tags.self, from: Data(contentsOf: files.tags)) { tags = saved }
         if let saved = try? JSONDecoder().decode([String: [String]].self, from: Data(contentsOf: files.places)) { places = saved }
+        if let saved = try? JSONDecoder().decode([String: [Double]].self, from: Data(contentsOf: files.faces)) { faces = saved }
     }
 
     /// Everything a photo can be found by, besides its path.
@@ -29,6 +32,15 @@ public actor Knowledge {
         var words: [String: [String]] = [:]
         for item in items { words[item.path] = (tags.tags[item.path] ?? []) + (PlaceNames.key(item).flatMap { places[$0] } ?? []) }
         return words
+    }
+
+    /// What can link one photo to another. Without the writing in them, which is mostly chance.
+    public func clues(for items: [MediaItem]) -> [String: Clues] {
+        var clues: [String: Clues] = [:]
+        for item in items {
+            clues[item.path] = Clues(things: (tags.tags[item.path] ?? []).filter { LabelNames.japanese($0) != nil }, places: PlaceNames.key(item).flatMap { places[$0] } ?? [], faces: faces[item.path])
+        }
+        return clues
     }
 
     /// For reading, so without the English name of what also has a Japanese one.
@@ -40,8 +52,12 @@ public actor Knowledge {
 
     public func forget(_ paths: Set<String>) throws {
         guard !paths.isEmpty else { return }
-        for path in paths { tags.tags[path] = nil }
+        for path in paths {
+            tags.tags[path] = nil
+            faces[path] = nil
+        }
         try saveTags()
+        try saveFaces()
     }
 
     public func lookAgain(at items: [MediaItem]) throws {
@@ -72,6 +88,34 @@ public actor Knowledge {
             tags.tags[path] = words
             tags.again?.remove(path)
         }
+    }
+
+    public func withoutFaces(in items: [MediaItem]) -> [MediaItem] { items.filter { faces[$0.path] == nil } }
+
+    /// Looks at the thumbnails, which show a face large enough to matter as well as the photos do, in a fifth of the time.
+    public func findFaces(in items: [MediaItem]) async {
+        let files = files, lanes = 4
+        // Away from Swift's own threads: Vision needs some of them itself, and waits forever when all are taken by those who wait for it.
+        let found: [[(String, [Double])]] = await withCheckedContinuation { waiting in
+            DispatchQueue.global(qos: .utility).async {
+                let found = OSAllocatedUnfairLock(initialState: [[(String, [Double])]]())
+                DispatchQueue.concurrentPerform(iterations: lanes) { lane in
+                    let part = stride(from: lane, to: items.count, by: lanes).compactMap { index -> (String, [Double])? in
+                        // A file that cannot be read has no thumbnail, and no faces.
+                        guard let photo = Decoding.photo(at: files.thumbnail(of: items[index].path)) else { return (items[index].path, []) }
+                        return (try? Recognizer.faces(in: photo.image)).map { (items[index].path, $0) }
+                    }
+                    found.withLock { $0.append(part) }
+                }
+                waiting.resume(returning: found.withLock { $0 })
+            }
+        }
+        for (path, sizes) in found.joined() { faces[path] = sizes }
+    }
+
+    public func saveFaces() throws {
+        try FileManager.default.createDirectory(at: files.url, withIntermediateDirectories: true)
+        try JSONEncoder().encode(faces).write(to: files.faces, options: .atomic)
     }
 
     /// Apart from learning, as the files are large and it learns in small steps.
