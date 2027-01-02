@@ -57,7 +57,8 @@ enum Measure {
                 ("year", { library.go(to: .year("2024")) }), ("back", { library.go(to: .all) }),
                 ("search", { library.search(for: "sakura") }), ("nothing", { library.search(for: "zzzz") }), ("cleared", { library.search(for: "") }),
             ]
-            for (name, step) in steps {
+            // ONLY=years leaves out the rest, for a quick look.
+            for (name, step) in ProcessInfo.processInfo.environment["ONLY"] == "years" ? [] : steps {
                 let start = CACurrentMediaTime()
                 step()
                 print(String(format: "%.1f ms", (CACurrentMediaTime() - start) * 1000), terminator: "  ")
@@ -68,6 +69,21 @@ enum Measure {
                 if let video = find(AVPlayerView.self, in: content)?.player {
                     print("video: ready \(video.currentItem?.status == .readyToPlay), at \(video.currentTime().seconds) s")
                 }
+            }
+            // The years at the right edge, with the pointer on them, over the photos and over the cards.
+            for (place, name) in [(Place.all, "years"), (.folders, "card-years")] {
+                library.go(to: place)
+                try? await Task.sleep(for: .seconds(1))
+                guard let view = find(ScrubberView.self, in: content, where: { $0.hasYears }), let line = view.scrub.timeline() else { print("FAILED", name); continue }
+                for (part, index) in [("middle", line.stops.count / 2), ("last", line.stops.count - 1), ("first", 0)] {
+                    let stop = line.stops[index]
+                    view.scrub.move(stop.at)
+                    view.point(at: 14 + stop.at * (view.bounds.height - 28))
+                    try? await Task.sleep(for: .seconds(1))
+                    draw(frame, as: name + "-" + part)
+                    print(abs(view.scrub.place() - stop.at) < 0.1 ? "ok" : "FAILED", name, part, view.scrub.place(), stop.at)
+                }
+                view.point(at: nil)
             }
             // Glass and video come out empty in these pictures, so the list is drawn alone and the video only asked.
             if let list = find(NSOutlineView.self, in: content) {
@@ -153,9 +169,9 @@ enum Measure {
         exit(0)
     }
 
-    static func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
-        if let view = view as? T { return view }
-        for child in view.subviews { if let found = find(type, in: child) { return found } }
+    static func find<T: NSView>(_ type: T.Type, in view: NSView, where isWanted: (T) -> Bool = { _ in true }) -> T? {
+        if let view = view as? T, isWanted(view) { return view }
+        for child in view.subviews { if let found = find(type, in: child, where: isWanted) { return found } }
         return nil
     }
 }

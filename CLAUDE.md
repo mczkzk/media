@@ -19,6 +19,7 @@ compare/look.sh <folder>                       # checks places, draws screens (p
 compare/run.sh 2                               # speed against Media Viewer
 MEASURE=scroll (or turns)                      # only half of the app's own measurement, for a quick check
 LARGE=1 MEASURE=scroll                         # the same with the photos at their largest
+ONLY=years compare/look.sh <folder>            # only the years at the right edge
 INFO=1 MEASURE=turns                           # the same with the information panel open
 ```
 
@@ -42,6 +43,8 @@ Never build while `compare/run.sh` runs: it would swap the app being measured.
 - **Rows** (`Row.fill`, `GridLayout`): photos whole, in rows of about the same height that fill the width, as in Google Photos (owner's choice, 2027-01-01). Squares cut off a quarter of a 4:3 photo, and Photos' own way leaves much empty space. Folder cards stay square, as their names stand in line then. Shapes beyond 1:2 and 3:1 are cut. The shape is in the index (`ratio`), as the places are needed before any photo is read
 - **Thumbnails**: the whole photo, 300 px on its shorter side. All that are missing are made after a scan, in the background
 - **Finer pictures** (`Thumbnails.fine`): a place whose shorter side is over 300 px gets a 600 or 900 px picture read from the photo itself, once it has been in sight for 150 ms. Only in memory: on disk they would take several times the room
+- **Headings for months** (`Timeline.months`): in the library, in one year, and in a folder that holds two months or more (owner's wish, 2027-01-02). Not among videos or search results, where a month holds so few that the rows would be mostly empty. Photos whose date does not fit their year stand together as 月不明, at the newest end of the year. December before and January after do fit, as a journey over New Year is kept in one folder, and a year of nothing else has no such headings. A folder has no heading for its year, as the title says the same
+- **Years at the right edge** (`Scrubber`, `Timeline`): as in Google Photos (owner's choice, 2027-01-02), over the photos and only while the pointer is there. A column that was always there looked clumsy to the owner. The years in the sidebar narrow the list down and cannot take its place, as the years before and after are gone then. Years stand where their photos are, so short ones have no room for a name and are found by the label at the pointer. Among the cards the places are counted in rows, as cards not drawn yet have none. AppKit, as SwiftUI would keep the wheel from the photos below
 - **Staying in place** (`FolderCards`): when the size changes, the folder in the middle stays. `scrollPosition(id:)` stayed empty here, so the folders in sight are noted instead
 - **Covers**: `covers.json` keeps Media Viewer's format. They are chosen by hand, so a file that cannot be read is an error and never written over. A chosen photo that is gone gives way to the newest one
 - **Information panel** (`InfoPanel`): inside the open photo and not an `inspector`, which would change the width of the grid below each time. It follows the photo 150 ms later, as making the map held up each turn by about 20 ms
@@ -62,7 +65,7 @@ Settled while making the prototype. The owner may still change them:
 
 1. Done: prototype of the grid and the open photo
 2. Done: compared with Media Viewer, and better (below). Had it not been, the work was to stop and the owner to be asked
-3. The rest of `SPEC.md`. Done: choosing the folder, scanning, search, tags, folder cards with subfolders, covers, information panel, sort order, clearing the cache. The old year index at the right edge is replaced by the years in the sidebar. Also the icon and `install.sh`. **Next**: the owner uses it for a while
+3. The rest of `SPEC.md`. Done: choosing the folder, scanning, search, tags, folder cards with subfolders, covers, information panel, sort order, clearing the cache. Also the icon and `install.sh`. **Next**: the owner uses it for a while
 4. Replace Media Viewer when everything is there. Until then never delete `/Applications/Media Viewer.app`
 
 ## External disk
@@ -72,7 +75,7 @@ The version for daily use (`./install.sh`, `/Applications/Media.app`) is signed 
 
 ## Traps
 
-- The dates of Media Viewer's index are the camera's clock stored as if UTC. Scanned photos only have the date their file was made, so a date is shown only when its year matches the folder's (`Dates`)
+- The dates of Media Viewer's index are the camera's clock stored as if UTC. Scanned photos only have the date their file was made, so a date is shown only when it fits the folder's year (`Timeline.month`)
 - `NSCollectionViewPrefetching` asks too late when scrolling fast: 3% to 51% of the photos were still gray. That is why the grid reads ahead itself
 - The layout is not asked again when only the width changes, so it is invalidated by hand (`GridController.widened`)
 - Pictures from `compare/look.sh` leave glass, the sidebar and video black. That is the way they are drawn, not a fault of the app

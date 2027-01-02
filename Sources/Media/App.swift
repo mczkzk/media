@@ -126,6 +126,7 @@ struct MainView: View {
                     if !subfolders.isEmpty { SubfolderRow(library: library, thumbnails: thumbnails, folders: subfolders).id(library.place) }
                     GridView(library: library, thumbnails: thumbnails, revision: library.revision, side: library.side,
                              speed: library.scrollsSlowly && library.canScrollSlowly ? library.scrollSpeed : nil).id(media)
+                        .overlay(alignment: .trailing) { Scrubber(scrub: library.scrub).frame(width: ScrubberView.width) }
                 }
                 if library.showsCards { FolderCards(library: library, thumbnails: thumbnails) }
                 if library.items.isEmpty {

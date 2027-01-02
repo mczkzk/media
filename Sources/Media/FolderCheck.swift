@@ -55,6 +55,46 @@ enum FolderCheck {
         grid.window?.setContentSize(size)
         try? await Task.sleep(for: .milliseconds(300))
 
+        guard let scrubber = library.scrub.view, let line = library.scrub.timeline(), let second = line.names(height: 1000).last else { return expect(false, "has years at the right edge") }
+        // Given to the view that is under the pointer, as a window behind others gets no clicks.
+        func mouse(_ type: NSEvent.EventType, _ place: Double) async {
+            let point = scrubber.convert(NSPoint(x: scrubber.bounds.width - 40, y: 14 + place * (scrubber.bounds.height - 28)), to: nil)
+            guard let window = grid.window, let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                                                           context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+            let hit = window.contentView?.superview?.hitTest(point)
+            switch type {
+            case .leftMouseDown: hit?.mouseDown(with: event)
+            case .leftMouseDragged: hit?.mouseDragged(with: event)
+            default: hit?.mouseUp(with: event)
+            }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        func number() -> Int? { top().flatMap { path in library.items.firstIndex { $0.path == path } } }
+        await mouse(.leftMouseDown, second.at + 0.004)
+        await mouse(.leftMouseUp, second.at + 0.004)
+        expect(second.year == "2024" && number() == 30 && line.label(at: second.at) == "2024年5月", "goes to the start of a year with a click: \(top() ?? "-"), \(line.label(at: second.at))")
+        await mouse(.leftMouseDown, 0.5)
+        expect(number() == 30, "goes to the start of a month with a click further down in it: \(top() ?? "-")")
+        await mouse(.leftMouseDragged, 0.55)
+        let middle = number() ?? 0
+        await mouse(.leftMouseDragged, 1)
+        let last = scroll.contentView.bounds.maxY
+        await mouse(.leftMouseDragged, 0)
+        await mouse(.leftMouseUp, 0)
+        expect((150...320).contains(middle) && abs(last - grid.frame.height) < 1 && number() == 0, "goes through all years by dragging: \(middle), \(Int(last)), \(number() ?? -1)")
+        scrubber.point(at: nil)
+        let beside = scrubber.convert(NSPoint(x: 20, y: 300), to: nil), onPhoto = grid.window?.contentView?.superview?.hitTest(beside)
+        expect(onPhoto.map { $0.isDescendant(of: grid) } == true, "leaves the photos beside it to be clicked")
+        let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -300, wheel2: 0, wheel3: 0)
+        if let wheel, let screen = NSScreen.screens.first {
+            // This event knows no window, so its place on the screen is taken for the one in the window.
+            let point = scrubber.convert(NSPoint(x: scrubber.bounds.width - 40, y: 300), to: nil)
+            wheel.location = CGPoint(x: point.x, y: screen.frame.maxY - point.y)
+            if let event = NSEvent(cgEvent: wheel) { scrubber.scrollWheel(with: event) }
+        }
+        try? await Task.sleep(for: .milliseconds(500))
+        expect(scroll.contentView.bounds.minY > 0, "lets the wheel through to the photos: \(Int(scroll.contentView.bounds.minY))")
+
         library.opened = library.items.firstIndex { $0.path == "2024/trip/200.jpg" }
         try? await Task.sleep(for: .milliseconds(500))
         try? FileManager.default.removeItem(at: one.appending(path: "2025/new/3.jpg"))
@@ -70,8 +110,20 @@ enum FolderCheck {
         await settle(library)
         expect(color(cell("2024/trip/399.jpg")) == "green", "makes a new thumbnail for a changed photo")
         expect(library.place == .folder("2024/trip"), "stays in the folder")
+        func headings() -> Int { grid.collectionViewLayout?.layoutAttributesForElements(in: grid.visibleRect).filter { $0.representedElementCategory == .supplementaryView }.count ?? -1 }
+        expect(headings() == 0 && grid.collectionViewLayout?.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))?.frame.minY == 0, "has no heading in a folder of one month")
+        make(one, "2024/trip/june.jpg", blue, minute: 1, month: 6)
+        await settle(library)
+        scroll.contentView.scroll(to: .zero)
+        try? await Task.sleep(for: .milliseconds(200))
+        expect(headings() == 2 && library.items.first?.filename == "june.jpg", "has one for each month in a folder of two: \(headings())")
+        try? FileManager.default.removeItem(at: one.appending(path: "2024/trip/june.jpg"))
+        await settle(library)
+        expect(headings() == 0, "and none again with one month left")
 
         library.go(to: .all)
+        try? await Task.sleep(for: .milliseconds(200))
+        expect(headings() >= 2, "and has those of the year and month again in the library")
         make(one, "2026/stay/1.jpg", CGColor(gray: 1, alpha: 1), minute: 1, text: "GRAND HOTEL")
         await settle(library)
         library.search(for: "grand hotel")
@@ -205,7 +257,7 @@ enum FolderCheck {
         try? await Task.sleep(for: .milliseconds(700))
     }
 
-    private static func make(_ root: URL, _ path: String, _ color: CGColor, minute: Int, text: String? = nil) {
+    private static func make(_ root: URL, _ path: String, _ color: CGColor, minute: Int, month: Int = 5, text: String? = nil) {
         let url = root.appending(path: path)
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let context = CGContext(data: nil, width: 900, height: 600, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -216,7 +268,7 @@ enum FolderCheck {
             context.textPosition = CGPoint(x: 60, y: 260)
             CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 100)])), context)
         }
-        let time = String(format: "%@:05:01 %02d:%02d:00", String(path.prefix(4)), 8 + minute / 60, minute % 60)
+        let time = String(format: "%@:%02d:01 %02d:%02d:00", String(path.prefix(4)), month, 8 + minute / 60, minute % 60)
         let file = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
         CGImageDestinationAddImage(file, context.makeImage()!, [kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: time]] as CFDictionary)
         CGImageDestinationFinalize(file)

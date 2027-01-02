@@ -63,10 +63,7 @@ enum Dates {
 
     /// A scanned or copied photo only knows when its file was made, years later. The folder it is in is right then.
     private static func text(_ item: MediaItem, _ format: DateFormatter) -> String {
-        let date = Date(timeIntervalSince1970: item.mtime / 1000)
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .gmt
-        return String(calendar.component(.year, from: date)) == item.year ? format.string(from: date) : "\(item.year)年"
+        Timeline.month(of: item) == nil ? "\(item.year)年" : format.string(from: Date(timeIntervalSince1970: item.mtime / 1000))
     }
 }
 
@@ -123,7 +120,22 @@ final class Library {
 
     /// A search finds photos, and not folders.
     var showsCards: Bool { place == .folders && query.isEmpty }
+    var showsYears: Bool {
+        if case .folder = place { return false }
+        return true
+    }
+    /// Elsewhere there are too few photos in a month, and the rows would mostly be empty.
+    var showsMonths: Bool {
+        guard query.isEmpty else { return false }
+        switch place {
+        case .all, .year, .folder: return true
+        case .videos, .folders: return false
+        }
+    }
     var canScrollSlowly: Bool { opened == nil && !showsCards && !items.isEmpty }
+
+    /// The years at the right edge of the grid.
+    @ObservationIgnored let scrub = Scrub()
 
     func scroll(at speed: ScrollSpeed) {
         scrollSpeed = speed

@@ -10,8 +10,9 @@ A native macOS viewer for local photo and video libraries, laid out like Apple's
 
 ## What works so far
 
-- **Library** - Every photo and video under its year, newest first. Shown whole, in rows that fill the width
+- **Library** - Every photo and video under its year and month, newest first. Shown whole, in rows that fill the width
 - **Sidebar** - All, videos only, a year, or one event folder
+- **Years at the right edge** - Point there to see the years and months. Click or drag to move through the whole list, which stays complete, unlike with a year from the sidebar
 - **Your folder** - Chosen with Cmd+O. New, changed and deleted files are noticed at the start, whenever you come back to the app, when a disk is connected, and with Cmd+R
 - **Search** - Cmd+F. By what is in the photo, the place, text in the picture, and folder or file name. 桜, さくら, サクラ and "sakura" find the same. Several words narrow it down, and so does the place chosen in the sidebar
 - **Recognizing** - What is in new photos and the text in them is recognized in the background, on your Mac. The bottom of the sidebar shows how far it is

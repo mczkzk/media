@@ -13,6 +13,11 @@ public struct Row: Equatable, Sendable {
         return CGRect(x: edges[place], y: y, width: edges[place + 1] - edges[place] - (isLast ? 0 : gap), height: height)
     }
 
+    /// The same row further on in the list and further down.
+    public func moved(items distance: Int, y down: CGFloat) -> Row {
+        Row(items: (items.lowerBound + distance)..<(items.upperBound + distance), y: y + down, height: height, edges: edges, gap: gap)
+    }
+
     /// The narrowest and widest shape shown whole. Beyond that the ends are cut, or a panorama would flatten its row.
     public static let shapes = 0.5...3.0
 

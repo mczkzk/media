@@ -271,3 +271,37 @@ private func write(_ paths: [String], in root: URL) throws {
     #expect(rows.count == 1 && rows[0].frame(of: 1) == CGRect(x: 227, y: 0, width: 225, height: 150))
     #expect(Row.fill([], width: 1370, height: 150, gap: 2).isEmpty)
 }
+
+@Test func yearsAtTheEdge() {
+    let line = Timeline(stops: [.init(at: 0, year: "2016", month: "2016年12月"), .init(at: 0.2, year: "2016", month: "2016年7月"), .init(at: 0.5, year: "2015", month: "2015年3月"),
+                                .init(at: 0.505, year: "2014"), .init(at: 0.9, year: "2013", month: "2013年1月"), .init(at: 1.4, year: "2012")])
+    #expect(line.names(height: 1000).map(\.year) == ["2016", "2015", "2013", "2012"])
+    #expect(line.names(height: 10000).count == 5)
+    #expect(line.dots(height: 1000) == [0.2])
+    #expect(line.label(at: 0.3) == "2016年7月" && line.label(at: 0.6) == "2014年" && line.label(at: 1) == "2012年")
+    #expect(line.target(at: 0.495, height: 1000) == 0.5 && line.target(at: 0.3, height: 1000) == 0.2 && line.target(at: 0.6, height: 1000) == 0.505 && line.target(at: 7, height: 1000) == 1)
+}
+
+@Test func monthOnlyWhenTheYearIsRight() {
+    #expect(Timeline.month(of: item("2015/a/1", 1_435_708_800_000)) == "2015年7月")
+    #expect(Timeline.month(of: item("2009/a/1", 1_435_708_800_000)) == nil)
+}
+
+@Test func photosOfAYearByMonth() {
+    let july = 1_435_708_800_000.0, day = 86_400_000.0
+    let found = Timeline.months(of: [item("2015/a/1", july + 900 * day), item("2015/a/2", july + 5 * day), item("2015/a/3", july), item("2015/a/4", july - day)])
+    #expect(found.map(\.items) == [0..<1, 1..<3, 3..<4] && found.map(\.month) == [nil, "2015年7月", "2015年6月"])
+    let row = Row.fill([1.5, 1.5], width: 1370, height: 150, gap: 2)[0].moved(items: 10, y: 36)
+    #expect(row.items == 10..<12 && row.frame(of: 11) == CGRect(x: 227, y: 36, width: 225, height: 150))
+}
+
+@Test func aJourneyOverNewYearStaysTogether() {
+    let eve = 1_798_675_200_000.0, day = 86_400_000.0 // 2026-12-31
+    func months(_ year: String, oldestFirst: Bool) -> [String?] {
+        let photos = [item(year + "/trip/1", eve), item(year + "/trip/2", eve + day), item(year + "/scan/1", eve + 2000 * day)]
+        return sections(of: photos, oldestFirst: oldestFirst).flatMap { Timeline.months(of: $0.items).map(\.month) }
+    }
+    #expect(months("2026", oldestFirst: false) == [nil, "2027年1月", "2026年12月"] && months("2026", oldestFirst: true) == ["2026年12月", "2027年1月", nil])
+    #expect(months("2027", oldestFirst: false) == [nil, "2027年1月", "2026年12月"] && months("2027", oldestFirst: true) == ["2026年12月", "2027年1月", nil])
+    #expect(Timeline.month(of: item("2027/a/1", eve - 31 * day)) == nil && Timeline.month(of: item("2025/a/1", eve)) == nil)
+}
