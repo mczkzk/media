@@ -50,6 +50,8 @@ enum Measure {
                 ("library", {}), ("larger", { library.resize(by: 1) }), ("moving", { library.scrollsSlowly = true }), ("still", { library.scrollsSlowly = false }), ("photo", { library.opened = photo + 3 }),
                 ("videos", { library.go(to: .videos) }), ("video", { library.opened = 0 }),
                 ("info", { library.go(to: .all); library.showsInfo = true; library.opened = library.items.firstIndex { $0.type == .image && $0.latitude != nil } }),
+                ("info-no-place", { library.opened = library.items.firstIndex { $0.type == .image && $0.latitude == nil && $0.path.lowercased().hasSuffix("jpg") } }),
+                ("info-video", { library.opened = library.items.firstIndex { $0.type == .video } }),
                 ("folders", { library.go(to: .folders) }), ("cards-down", { cards()?.scroll(NSPoint(x: 0, y: 1500)) }),
                 ("cards-small", { library.resize(by: -3) }), ("cards-large", { library.resize(by: 4) }), ("cards-back", { library.resize(by: -1) }),
                 ("subfolders", { library.go(to: library.years.flatMap(\.folders).first { !$0.children.isEmpty }.map { .folder($0.path) } ?? .all) }),

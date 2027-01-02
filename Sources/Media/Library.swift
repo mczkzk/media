@@ -48,18 +48,21 @@ struct Year {
 
 enum Dates {
     // The index holds the camera's own clock as if it were UTC, so it has to be read back the same way.
-    private static func format(_ template: String) -> DateFormatter {
+    private static func format(_ template: String, in zone: TimeZone = .gmt) -> DateFormatter {
         let format = DateFormatter()
         format.locale = Locale(identifier: "ja_JP")
-        format.timeZone = .gmt
+        format.timeZone = zone
         format.setLocalizedDateFormatFromTemplate(template)
         return format
     }
 
     private static let day = format("yMMMd"), minute = format("yMMMdEjm")
+    /// When a file was changed is a real moment, unlike what the camera wrote.
+    private static let change = format("yMMMdEjm", in: .autoupdatingCurrent)
 
     static func day(_ item: MediaItem) -> String { text(item, day) }
     static func moment(_ item: MediaItem) -> String { text(item, minute) }
+    static func changed(_ item: MediaItem) -> String? { item.modified.map { change.string(from: Date(timeIntervalSince1970: $0 / 1000)) } }
 
     /// A scanned or copied photo only knows when its file was made, years later. The folder it is in is right then.
     private static func text(_ item: MediaItem, _ format: DateFormatter) -> String {

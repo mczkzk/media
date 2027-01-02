@@ -13,24 +13,40 @@ struct InfoPanel: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(Dates.moment(item)).font(.headline)
-                    HStack(spacing: 6) {
-                        Text(item.filename).textSelection(.enabled)
-                        Button("Finder で表示", systemImage: "arrow.up.forward.square") {
+            VStack(alignment: .leading, spacing: 18) {
+                row("calendar") {
+                    Text(Dates.moment(item)).fontWeight(.medium)
+                    if let changed = Dates.changed(item) { details(["更新 \(changed)"]) }
+                }
+                row(item.type == .image ? "photo" : "video") {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(item.filename).fontWeight(.medium)
+                        // Beside the name and not the folder, as the Finder opens with this file selected.
+                        Button("Finder で表示", systemImage: "folder") {
                             NSWorkspace.shared.activateFileViewerSelecting([media.appending(path: item.path)])
                         }
                         .labelStyle(.iconOnly).buttonStyle(.borderless).help("Finder で表示")
                     }
-                    if let folder = Folder.path(of: item) { Text(folder).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
+                    details([Folder.path(of: item) ?? item.year] + file)
                 }
-                if !camera.isEmpty { group(camera) }
-                if !file.isEmpty { group(file) }
-                if let latitude = item.latitude, let longitude = item.longitude { map(CLLocationCoordinate2D(latitude: latitude, longitude: longitude)) }
+                if info.camera != nil || !camera.isEmpty {
+                    row("camera") {
+                        if let name = info.camera { Text(name).fontWeight(.medium) }
+                        details(camera)
+                    }
+                }
+                if let latitude = item.latitude, let longitude = item.longitude {
+                    row("mappin.and.ellipse") {
+                        // The names come from Apple little by little. Some places, such as the sea, never get one.
+                        if places.isEmpty { Text(library.activity == nil ? "地名なし" : "地名を取得中").foregroundStyle(.secondary) } else { Text(places.joined(separator: "  ")).fontWeight(.medium) }
+                        map(CLLocationCoordinate2D(latitude: latitude, longitude: longitude)).padding(.top, 4)
+                    }
+                } else {
+                    // Said, so that nobody waits for a map to appear.
+                    row("mappin.slash") { Text("位置情報なし").foregroundStyle(.secondary) }
+                }
                 if !tags.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("タグ").font(.subheadline.weight(.semibold))
+                    row("tag") {
                         Chips {
                             ForEach(tags, id: \.self) { tag in
                                 Button(tag) { library.searchEverywhere(for: tag) }
@@ -40,6 +56,7 @@ struct InfoPanel: View {
                     }
                 }
             }
+            .textSelection(.enabled)
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -50,41 +67,45 @@ struct InfoPanel: View {
         }
     }
 
-    private func group(_ lines: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 4) { ForEach(lines, id: \.self) { Text($0) } }.font(.callout).textSelection(.enabled)
+    /// One kind of information: its sign on the left, what matters most in the first line.
+    private func row(_ symbol: String, @ViewBuilder _ content: () -> some View) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: symbol).font(.system(size: 15)).foregroundStyle(.secondary).frame(width: 22)
+            VStack(alignment: .leading, spacing: 4, content: content).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func details(_ lines: [String]) -> some View {
+        ForEach(lines, id: \.self) { Text($0).font(.callout).foregroundStyle(.secondary) }
     }
 
     private var camera: [String] {
-        let settings = [info.iso.map { "ISO \($0)" }, info.focalLength.map { "\(number($0)) mm" }, info.aperture.map { "ƒ\(number($0))" },
-                        info.exposure.map { $0 < 0.5 ? "1/\(Int((1 / $0).rounded())) 秒" : "\(number($0)) 秒" }].compactMap { $0 }
-        return [info.camera, info.lens, settings.isEmpty ? nil : settings.joined(separator: "  ")].compactMap { $0 }
+        let settings = [info.aperture.map { "ƒ\(number($0))" }, info.exposure.map { $0 < 0.5 ? "1/\(Int((1 / $0).rounded())) 秒" : "\(number($0)) 秒" },
+                        info.focalLength.map { "\(number($0)) mm" }, info.iso.map { "ISO \($0)" }].compactMap { $0 }
+        return [settings.isEmpty ? nil : settings.joined(separator: "  "), info.lens].compactMap { $0 }
     }
 
     private var file: [String] {
-        var lines: [String] = []
+        var size: [String] = []
         if let width = info.width, let height = info.height {
-            let pixels = item.type == .image ? "  \(number(Double(width * height) / 1_000_000)) MP" : ""
-            lines.append("\(width) × \(height)\(pixels)")
+            size.append("\(width) × \(height)")
+            if item.type == .image { size.append("\(number(Double(width * height) / 1_000_000)) MP") }
         }
-        if let seconds = info.seconds { lines.append(Duration.seconds(seconds).formatted(.time(pattern: seconds < 3600 ? .minuteSecond : .hourMinuteSecond))) }
-        let format = [info.codec, info.framesPerSecond.map { "\(number($0)) fps" }].compactMap { $0 }
-        if !format.isEmpty { lines.append(format.joined(separator: "  ")) }
-        if let size = item.size { lines.append(Int64(size).formatted(.byteCount(style: .file))) }
-        return lines
+        if let bytes = item.size { size.append(Int64(bytes).formatted(.byteCount(style: .file))) }
+        let film = [info.seconds.map { Duration.seconds($0).formatted(.time(pattern: $0 < 3600 ? .minuteSecond : .hourMinuteSecond)) },
+                    info.codec, info.framesPerSecond.map { "\(number($0)) fps" }].compactMap { $0 }
+        return [size, film].filter { !$0.isEmpty }.map { $0.joined(separator: "  ") }
     }
 
     private func number(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(0...1)).grouping(.never)) }
 
     private func map(_ place: CLLocationCoordinate2D) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Map(initialPosition: .region(MKCoordinateRegion(center: place, latitudinalMeters: 2000, longitudinalMeters: 2000))) {
-                Marker("", coordinate: place)
-            }
-            .frame(height: 180).clipShape(.rect(cornerRadius: 10))
-            // Made anew for another place, as it would otherwise stay where it is.
-            .id("\(place.latitude),\(place.longitude)")
-            if !places.isEmpty { Text(places.joined(separator: "  ")).font(.callout).textSelection(.enabled) }
+        Map(initialPosition: .region(MKCoordinateRegion(center: place, latitudinalMeters: 2000, longitudinalMeters: 2000))) {
+            Marker("", coordinate: place)
         }
+        .frame(height: 180).clipShape(.rect(cornerRadius: 10))
+        // Made anew for another place, as it would otherwise stay where it is.
+        .id("\(place.latitude),\(place.longitude)")
     }
 }
 
